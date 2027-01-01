@@ -61,4 +61,4 @@ jobs:
       run: ls -R dist/
 
     - name: Publish package
-      uses: pypa/gh-action-pypi-publish@2442bad8f54b06a326f3030ef5e6a7a674118557
+      uses: pypa/gh-action-pypi-publish@291acab77c1c711c0667da4695ad2f428dcf00f3

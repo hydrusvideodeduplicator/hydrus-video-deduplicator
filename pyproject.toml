@@ -23,7 +23,6 @@ classifiers = [
 dependencies = [
     "platformdirs",
     "rich",
-    "numpy",
     "tqdm",
     "python-dotenv",
     "typer",
@@ -88,12 +87,13 @@ gh-deploy = "mkdocs gh-deploy --force --strict --config-file mkdocs-gh-pages.yml
 
 [tool.hatch.envs.test]
 dependencies = [
+    "numpy", # for generating test videos
     "pytest",
     "vcrpy", # for replaying saved api requests/responses
 ]
 
 [tool.hatch.envs.test.scripts]
-all = "python -m pytest tests/unit_tests/test_db.py tests/unit_tests/test_vpdqpy.py tests/acceptance_tests/test_dedupe.py tests/acceptance_tests/test_main_vcr.py --verbose {args}"
+all = "python -m pytest tests/unit_tests tests/acceptance_tests --verbose {args}"
 db = "python -m pytest tests/unit_tests/test_db.py --verbose {args}"
 vpdq = "python -m pytest tests/unit_tests/test_vpdqpy.py --verbose {args}"
 vcr = "python -m pytest tests/acceptance_tests/test_main_vcr.py --verbose {args}"

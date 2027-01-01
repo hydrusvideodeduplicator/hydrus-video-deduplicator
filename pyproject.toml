@@ -29,7 +29,7 @@ dependencies = [
     "requests",
     # vpdqpy dependencies
     "av",
-    "hvdaccelerators>=0.4.0",
+    "hvdaccelerators>=0.5.0",
 ]
 
 [project.optional-dependencies]

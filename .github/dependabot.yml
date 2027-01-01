@@ -1,0 +1,12 @@
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    target-branch: develop
+    schedule:
+      interval: monthly
+    # Put every update in one PR instead of one PR for each action.
+    groups:
+      github-actions:
+        patterns:
+          - "*"

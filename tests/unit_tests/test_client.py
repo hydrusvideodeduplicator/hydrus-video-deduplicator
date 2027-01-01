@@ -29,6 +29,16 @@ class TestClient(unittest.TestCase):
                 self.assertIn("Invalid file service key", context.exception.pretty_msg)
                 self.assertIn(key, str(context.exception))
 
+    def test_missing_cert(self):
+        cert = "this-cert-does-not-exist.pem"
+        with mock.patch.object(hydrus_api.Client, "get_services", return_value=SERVICES):
+            with self.assertRaises(ClientAPIException) as context:
+                create_client(["local"], "https://localhost:45869", "key", cert)
+            self.assertIn("TLS cert not found", context.exception.pretty_msg)
+            self.assertIn(cert, str(context.exception))
+            # The cert isn't used for http so it doesn't matter if it's missing.
+            create_client(["local"], "http://localhost:45869", "key", cert)
+
     def test_invalid_query(self):
         error = 'Could not parse system predicate "system:nonsense"!'
         with mock.patch.object(hydrus_api.Client, "get_services", return_value=SERVICES):

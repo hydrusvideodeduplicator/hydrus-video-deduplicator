@@ -2,7 +2,11 @@
 
 Command=(python -m hydrusvideodeduplicator)
 
-# HYDRUS_API_KEY is read directly from the environment by the program. Don't add it here or it will be printed below.
+# These options are read directly from the environment by the program, so they aren't added to the command:
+# - HYDRUS_API_KEY: Don't add it here or it will be printed below.
+# - HYDRUS_QUERY: JSON array, e.g. ["system:archive", "character:batman"]
+# - HYDRUS_LOCAL_FILE_SERVICE_KEYS: JSON array
+# - REQUESTS_CA_BUNDLE: Path to the TLS cert. Same as --verify-cert
 
 [[ -n "${HYDRUS_API_URL}" ]] && Command+=("--api-url=${HYDRUS_API_URL}")
 

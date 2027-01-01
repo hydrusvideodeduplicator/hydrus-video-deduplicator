@@ -12,7 +12,7 @@ services:
     # HYDRUS_API_URL: http://localhost:45869 # Optional, default is Docker host
     # HYDRUS_QUERY: '["system:limit is 2", "character:edward"]' # Optional, JSON array of search parameters
     # VERBOSE: 'true'
-    # See full list of options on the wiki
+    # See docker-entrypoint.sh for the full list of options
 
     # If default API_URL does not connect to Hydrus on Docker host,
     # try using network_mode: host and set API_URL to http://localhost:45869

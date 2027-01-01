@@ -77,3 +77,9 @@ python -m hydrusvideodeduplicator --api-key="..." --query="character:batman"
 ```
 
 </details>
+
+## Docker
+
+Set your Hydrus API key and any other options under `environment` in [docker-compose.yml](https://github.com/hydrusvideodeduplicator/hydrus-video-deduplicator/blob/main/docker-compose.yml), then run `docker compose up --build`.
+
+See [docker-entrypoint.sh](https://github.com/hydrusvideodeduplicator/hydrus-video-deduplicator/blob/main/docker-entrypoint.sh) for the names of all the options, and `--help` for what they do.

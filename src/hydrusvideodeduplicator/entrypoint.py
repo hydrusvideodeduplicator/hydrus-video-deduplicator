@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import functools
 import logging
 from typing import TYPE_CHECKING, Annotated, List, Optional
 
@@ -248,6 +249,25 @@ def main(
     return num_similar_pairs
 
 
+def print_options_on_crash(func):
+    """Print the options that were used if there is an unexpected error because they're useful in bug reports."""
+
+    @functools.wraps(func)
+    def wrapper(**options):
+        try:
+            return func(**options)
+        except typer.Exit:
+            raise  # Not a crash.
+        except Exception:
+            # Never print the API key. The paths are left out because they can contain the user's name.
+            private = ("api_key", "dedup_database_dir", "verify_cert")
+            used_options = ", ".join(f"{name}={value}" for name, value in options.items() if name not in private)
+            print(f"Options: {escape(used_options)}", file=sys.stderr)
+            raise
+
+    return wrapper
+
+
 def run_main(gui: bool, is_executable: bool):
     print(f"[blue]Hydrus Video Deduplicator {__version__} [/]\n")
     if loaded_dotenv:
@@ -266,7 +286,7 @@ def run_main(gui: bool, is_executable: bool):
 
         gui_main(config)
     else:
-        # Allow launching the GUI via CLI using --gui. This is required before the typer.run()
+        # Allow launching the GUI via CLI using --gui. This is required before running typer
         # because the typer checks if arguments exist, but we don't need any of the args for the GUI
         # to run.
         if len(sys.argv) > 1 and sys.argv[1] == "--gui":
@@ -283,9 +303,18 @@ def run_main(gui: bool, is_executable: bool):
             gui_main(config)
         else:
             try:
-                typer.run(main)
+                # This is the same as typer.run() but without local variables in the output of unexpected errors.
+                # They can contain the API key and users may share that output in bug reports which would be bad.
+                app = typer.Typer(add_completion=False, pretty_exceptions_show_locals=False)
+                app.command()(print_options_on_crash(main))
+                app()
             except KeyboardInterrupt as exc:
                 raise typer.Exit(-1) from exc
+            except Exception as exc:
+                # The program crashed. Print the error now because the Windows exe pauses below and its window closes
+                # right after that. Python would only print the error after the pause so it couldn't be read in time.
+                sys.excepthook(type(exc), exc, exc.__traceback__)
+                raise SystemExit(1) from exc  # Exit without printing the error a second time.
             finally:
                 if is_executable:
                     # Hang the console window for the CLI exe, because 99% of users will be running this

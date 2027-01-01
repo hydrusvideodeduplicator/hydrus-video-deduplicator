@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import logging
+from pathlib import Path
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
@@ -56,6 +57,13 @@ class HVDClient:
         access_key: str,
         verify_cert: str | None,  # None means do not verify SSL.
     ):
+        # The cert is only used for https.
+        if verify_cert and api_url.lower().startswith("https") and not Path(verify_cert).exists():
+            raise ClientAPIException(
+                "TLS cert not found. Check the path set by '--verify-cert' or 'REQUESTS_CA_BUNDLE'.",
+                f"There is no file or directory at '{verify_cert}'.",
+            )
+
         self.client = hydrus_api.Client(access_key=access_key, api_url=api_url, verify_cert=verify_cert)
         self.file_service_keys = (
             [key for key in file_service_keys if key.strip()]

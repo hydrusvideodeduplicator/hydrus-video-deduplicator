@@ -544,21 +544,65 @@ Database version {version} is newer than the installed hydrusvideodeduplicator v
 
                 return bytes.fromhex(new_vpdq_hash_str)
 
-            # Update phashes in phashed_file_queue
-            for phash_id, phash in self.execute("SELECT phash_id, phash FROM shape_perceptual_hashes").fetchall():
-                self.execute(
-                    "REPLACE INTO shape_perceptual_hashes ( phash_id, phash ) VALUES ( :phash_id, :phash )",
-                    {"phash_id": phash_id, "phash": convert_old_vpdq_to_new(phash)},
-                )
-
             # Update phashes in shape_perceptual_hashes
+            #
+            # Different old phashes can be identical after conversion since the quality and frame number are dropped.
+            # phashes are unique so the files of any such duplicate are moved to the phash that already exists.
+            found_identical_phashes = False
+            for phash_id, phash in self.execute("SELECT phash_id, phash FROM shape_perceptual_hashes").fetchall():
+                new_phash = convert_old_vpdq_to_new(phash)
+                existing = self.execute(
+                    "SELECT phash_id FROM shape_perceptual_hashes WHERE phash = :phash", {"phash": new_phash}
+                ).fetchone()
+                if existing is None:
+                    self.execute(
+                        "UPDATE shape_perceptual_hashes SET phash = :phash WHERE phash_id = :phash_id",
+                        {"phash_id": phash_id, "phash": new_phash},
+                    )
+                else:
+                    found_identical_phashes = True
+                    self.execute(
+                        "UPDATE OR REPLACE shape_perceptual_hash_map SET phash_id = :new_id WHERE phash_id = :old_id",
+                        {"new_id": existing[0], "old_id": phash_id},
+                    )
+                    self.execute(
+                        "DELETE FROM shape_perceptual_hashes WHERE phash_id = :phash_id", {"phash_id": phash_id}
+                    )
+
+            # Update phashes in phashed_file_queue
             for file_hash, phash in self.execute("SELECT file_hash, phash FROM phashed_file_queue").fetchall():
                 self.execute(
                     "REPLACE INTO phashed_file_queue ( file_hash, phash ) VALUES ( :file_hash, :phash )",
                     {"file_hash": file_hash, "phash": convert_old_vpdq_to_new(phash)},
                 )
 
+            if found_identical_phashes:
+                # The removed phashes were nodes in the search tree so it has to be rebuilt.
+                self.clear_search_tree()
+
             self.execute("UPDATE version SET version = :version", {"version": "0.10.0"})
+            # Note: We need to keep re-running get_version so that we can progressively upgrade.
+            version = self.get_version()
+
+        if SemanticVersion(version) < SemanticVersion("0.13.0"):
+            print_upgrade(version, "0.13.0")
+
+            # The upgrade to 0.10.0 used to delete phashes that became identical to another one, but the files and
+            # search tree nodes that used them were left behind. See github issue #77.
+            # There's no way to know what the deleted phashes were, so forget the files so that they're hashed again.
+            missing_phash = "phash_id NOT IN ( SELECT phash_id FROM shape_perceptual_hashes )"
+            hash_ids = self.execute(f"SELECT hash_id FROM shape_perceptual_hash_map WHERE {missing_phash}").fetchall()
+            for (hash_id,) in hash_ids:
+                self.execute("DELETE FROM shape_perceptual_hash_map WHERE hash_id = :hash_id", {"hash_id": hash_id})
+                self.execute("DELETE FROM shape_search_cache WHERE hash_id = :hash_id", {"hash_id": hash_id})
+            if hash_ids:
+                print(f"[yellow]{len(hash_ids)} files had a missing perceptual hash and will be hashed again.")
+
+            # Rebuild the search tree if it's missing any nodes.
+            if self.execute(f"SELECT 1 FROM shape_vptree WHERE {missing_phash} LIMIT 1").fetchone():
+                self.clear_search_tree()
+
+            self.execute("UPDATE version SET version = :version", {"version": "0.13.0"})
             # Note: We need to keep re-running get_version so that we can progressively upgrade.
             version = self.get_version()
 

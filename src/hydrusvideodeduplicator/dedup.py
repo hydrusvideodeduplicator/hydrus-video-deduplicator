@@ -315,7 +315,7 @@ class HydrusVideoDeduplicator:
         """
         Get only the files that have not been perceptually hashed in the db from a list of files.
         """
-        all_phashed_files = self.db.get_phashed_files()
+        all_phashed_files = set(self.db.get_phashed_files())
         return [file_hash for file_hash in file_hashes if file_hash not in all_phashed_files]
 
     def add_perceptual_hashes_to_db(self, video_hashes: Sequence[str]) -> PerceptualHashingStats:
@@ -452,7 +452,9 @@ class HydrusVideoDeduplicator:
             {"threshold": search_threshold},
         ).fetchall()
 
-        num_similar_pairs = 0
+        # A pair is found twice if both of its files are searched, but only once if one of them was searched in a
+        # previous run, so keep track of the pairs instead of counting matches.
+        similar_pairs: set[tuple[int, int]] = set()
         with tqdm(
             dynamic_ncols=True, total=len(files), desc="Finding potential duplicates", unit="file", colour="BLUE"
         ) as pbar:
@@ -472,7 +474,7 @@ class HydrusVideoDeduplicator:
                     if hash_id != similar_hash_id:
                         self.hydlog.info(f'Similar files found: "{file_hash_a}" and "{file_hash_b}"')
                         self.mark_videos_as_duplicates(file_hash_a, file_hash_b)
-                        num_similar_pairs += 1
+                        similar_pairs.add((min(hash_id, similar_hash_id), max(hash_id, similar_hash_id)))
 
                 # TODO:
                 # Do we need to add the below line here? See _PerceptualHashesSearchForPotentialDuplicates in Hydrus.
@@ -492,4 +494,4 @@ class HydrusVideoDeduplicator:
                 pbar.update(1)
                 if self.update_progress_callback:
                     self.update_progress_callback(SearchingForDuplicatesProgress(complete=pbar.n, total=pbar.total))
-        return num_similar_pairs // 2
+        return len(similar_pairs)

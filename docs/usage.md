@@ -2,9 +2,11 @@
 
 ## Creating a Hydrus API Key
 
-1. [Enable the Hydrus Client API service](https://hydrusnetwork.github.io/hydrus/client_api.html#enabling_the_api). Ensure `use https` is enabled for the client api service.
+1. [Enable the Hydrus Client API service](https://hydrusnetwork.github.io/hydrus/client_api.html#enabling_the_api). The `use https` setting of the client api service must match the Hydrus API URL.
 
-    - If you need https instead of http, you must specify this in the Hydrus API URL.
+    - The default URL is `http://localhost:45869`, so leave `use https` disabled unless you need it.
+
+    - If you enable `use https`, you must use https in the Hydrus API URL.
         - Ex. For the CLI, use `python -m hydrusvideodeduplicator --api-url=https://localhost:45869`
 
     - Enable `allow non-local connections` in `manage services->client api` if you are running under [Windows Subsystem for Linux](https://learn.microsoft.com/en-us/windows/wsl/), or the connection will fail.

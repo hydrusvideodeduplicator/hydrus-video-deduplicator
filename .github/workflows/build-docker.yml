@@ -1,4 +1,4 @@
-# Test that the Dockerfile builds successfully.
+# Test that the Dockerfile builds successfully and that the entrypoint starts the program.
 # This does not test that the newest Python changes work, since the package is installed from pypi.
 
 on:
@@ -31,3 +31,24 @@ jobs:
         uses: docker/build-push-action@v6
         with:
           push: false
+          load: true # Make the image available to docker run
+          tags: hvd-test
+
+      # There is no Hydrus to connect to, so failing to connect is the expected result. It means that the entrypoint
+      # started the program and that the program accepted the arguments.
+      - name: Test entrypoint
+        env:
+          HYDRUS_API_KEY: this-key-must-not-be-printed
+          HYDRUS_API_URL: http://localhost:1
+          FAILED_PAGE_NAME: name with spaces
+        run: |
+          docker run --rm -e HYDRUS_API_KEY -e HYDRUS_API_URL -e FAILED_PAGE_NAME hvd-test > output.txt 2>&1 || true
+          cat output.txt
+          if grep -qF -- "$HYDRUS_API_KEY" output.txt; then
+            echo "::error::The entrypoint printed the API key"
+            exit 1
+          fi
+          if ! grep -qF "Failed to connect to Hydrus" output.txt; then
+            echo "::error::The program did not start correctly"
+            exit 1
+          fi

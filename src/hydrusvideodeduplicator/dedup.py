@@ -391,6 +391,7 @@ class HydrusVideoDeduplicator:
         Process the files in the phashed files queue.
         This inserts the queue entries into their respective tables and then inserts the file into the vptree.
         """
+        self.db.execute("CREATE INDEX IF NOT EXISTS hash_map_hash_id ON shape_perceptual_hash_map ( hash_id )")
         results = self.db.execute("SELECT file_hash, phash FROM phashed_file_queue").fetchall()
         with tqdm(
             total=len(results),

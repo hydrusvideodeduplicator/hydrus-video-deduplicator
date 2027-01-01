@@ -1,6 +1,6 @@
 # Home
 
-![hydrus video deduplicator running in terminal](./img/preview.png)
+![hydrus video deduplicator running in terminal and as a GUI](./img/preview.png)
 
 Hydrus Video Deduplicator finds potential duplicate videos through the Hydrus API and marks them as potential duplicates to allow manual filtering through the Hydrus Client GUI.
 

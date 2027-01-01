@@ -246,7 +246,7 @@ def run_main(gui: bool, is_executable: bool):
     if loaded_dotenv:
         # Note: This doesn't mean any values were actually loaded from the .env file.
         print(f"Config file found: '{find_dotenv()}'")
-    if gui or bool(int(config.hvd_gui)):
+    if gui or config.hvd_gui:
         try:
             from hydrusvideodeduplicator.gui.gui import gui_main
         except ImportError as exc:

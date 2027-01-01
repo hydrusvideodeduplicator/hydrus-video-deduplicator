@@ -33,6 +33,16 @@ def validate_json_array_env_var(env_var: str | None, err_msg: str) -> list | Non
     return env_var_list
 
 
+def parse_bool_env_var(env_var: str, err_msg: str) -> bool:
+    """Parse an env var that turns something on or off. Raises InvalidEnvironmentVariable if it's neither."""
+    value = env_var.strip().lower()
+    if value in ("1", "true", "yes", "on"):
+        return True
+    if value in ("", "0", "false", "no", "off"):
+        return False
+    raise InvalidEnvironmentVariable(f"ERROR: {err_msg}")
+
+
 class Config:
     """Hydrus Video Deduplicator Config"""
 
@@ -95,7 +105,9 @@ class Config:
 
         config.job_count = config_map.get("JOB_COUNT", -2)
 
-        config.hvd_gui = config_map.get("HVD_GUI", False)
+        config.hvd_gui = parse_bool_env_var(
+            config_map.get("HVD_GUI", ""), err_msg="Ensure HVD_GUI is either true or false."
+        )
 
         return config
 

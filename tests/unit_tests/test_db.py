@@ -6,6 +6,7 @@ from typing import TYPE_CHECKING
 
 from hydrusvideodeduplicator import __about__
 from hydrusvideodeduplicator.db import DedupeDB
+from hydrusvideodeduplicator.db.vptree import calculate_distance
 
 if TYPE_CHECKING:
     pass
@@ -131,6 +132,16 @@ class TestDedupeDB(unittest.TestCase):
             self.assertEqual(version, "1.2.3")
 
             db.conn.close()
+
+    def test_distance_does_not_depend_on_order(self):
+        clip = b"\xab" * 32
+        video = clip + b"".join(bytes([i]) * 32 for i in range(9))
+        self.assertEqual(calculate_distance(clip, video), calculate_distance(video, clip))
+        self.assertEqual(calculate_distance(clip, video), 1)
+        self.assertEqual(calculate_distance(clip, b"\xcd" * 32), 101)
+        # Videos can have no frames that are good enough quality. They aren't similar to anything.
+        self.assertEqual(calculate_distance(b"", clip), 101)
+        self.assertEqual(calculate_distance(clip, b""), 101)
 
     def test_semantic_version(self):
         pairs = [("0.1.0", "0.2.0"), ("1.0.1", "1.1.0"), ("1.0.10", "1.1.0")]

@@ -17,6 +17,7 @@ log = logging.getLogger("vptree")
 log.setLevel(logging.INFO)
 
 # Pretty much the entirety of this vptree is from Hydrus ClientDBSimilarFiles. Credit to Hydrus's developer.
+# It was copied and modified from around Hydrus v579 (June 2024).
 
 
 def fix_vpdq_similarity(similarity: float) -> int:
@@ -29,8 +30,19 @@ def fix_vpdq_similarity(similarity: float) -> int:
 
 # NOTE: This is the equivalent of HydrusData.Get64BitHammingDistance
 def calculate_distance(phash_a: bytes, phash_b: bytes) -> int:
-    """Get the distance between two perceptual hashes, from [1, 101], where 1 is very similar and 100 is not similar."""
-    return fix_vpdq_similarity(vpdq.matchHashBytes(phash_a, phash_b, 31))
+    """
+    Get the distance between two perceptual hashes, from [1, 101], where 1 is very similar and 101 is not similar.
+
+    The order of the perceptual hashes does not matter.
+    """
+    # This is the percent of frames in A that are in B which can be very different from the percent of frames in B that
+    # are in A, e.g., if A is a short clip of B. Use the most similar of the two so that the result doesn't depend on
+    # which video is being searched for.
+    similarity = vpdq.matchHashBytes(phash_a, phash_b, 31)
+    # If no frames in A are in B, then no frames in B are in A. Most videos are not similar, so this is much faster.
+    if similarity > 0:
+        similarity = max(similarity, vpdq.matchHashBytes(phash_b, phash_a, 31))
+    return fix_vpdq_similarity(similarity)
 
 
 class TemporaryIntegerTableNameCache:
@@ -53,11 +65,7 @@ class TemporaryIntegerTableNameCache:
     def get_name(self, column_name):
         table_names = self._column_names_to_table_names[column_name]
 
-        initialised = True
-
         if len(table_names) == 0:
-            initialised = False
-
             i = self._column_names_counter[column_name]
 
             table_name = "mem.temp_int_{}_{}".format(column_name, i)
@@ -68,7 +76,7 @@ class TemporaryIntegerTableNameCache:
 
         table_name = table_names.pop()
 
-        return (initialised, table_name)
+        return table_name
 
     def release_name(self, column_name, table_name):
         self._column_names_to_table_names[column_name].append(table_name)
@@ -83,13 +91,12 @@ class TemporaryIntegerTable(object):
         self._integer_iterable = integer_iterable
         self._column_name = column_name
 
-        (self._initialised, self._table_name) = TemporaryIntegerTableNameCache.instance().get_name(self._column_name)
+        self._table_name = TemporaryIntegerTableNameCache.instance().get_name(self._column_name)
 
     def __enter__(self):
-        if not self._initialised:
-            self._cursor.execute(
-                "CREATE TABLE IF NOT EXISTS {} ( {} INTEGER PRIMARY KEY );".format(self._table_name, self._column_name)
-            )
+        self._cursor.execute(
+            "CREATE TABLE IF NOT EXISTS {} ( {} INTEGER PRIMARY KEY );".format(self._table_name, self._column_name)
+        )
 
         self._cursor.executemany(
             "INSERT INTO {} ( {} ) VALUES ( ? );".format(self._table_name, self._column_name),

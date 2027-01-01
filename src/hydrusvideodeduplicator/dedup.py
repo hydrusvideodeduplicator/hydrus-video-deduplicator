@@ -405,13 +405,15 @@ class HydrusVideoDeduplicator:
                 if self.should_skip_step_fn and self.should_skip_step_fn():
                     return
 
-                self.db.add_file(file_hash)
-                self.db.add_perceptual_hash(perceptual_hash)
-                self.db.associate_file_with_perceptual_hash(file_hash, perceptual_hash)
-                self.db.execute(
-                    "DELETE FROM phashed_file_queue WHERE file_hash = :file_hash AND phash = :phash",
-                    {"file_hash": file_hash, "phash": perceptual_hash},
-                )
+                with self.db.atomic():
+                    self.db.add_file(file_hash)
+                    self.db.add_perceptual_hash(perceptual_hash)
+                    self.db.associate_file_with_perceptual_hash(file_hash, perceptual_hash)
+                    self.db.execute(
+                        "DELETE FROM phashed_file_queue WHERE file_hash = :file_hash AND phash = :phash",
+                        {"file_hash": file_hash, "phash": perceptual_hash},
+                    )
+
                 processed_count += 1
                 # Commit periodically to save progress in case something fails.
                 COMMIT_BATCH_SIZE = 64

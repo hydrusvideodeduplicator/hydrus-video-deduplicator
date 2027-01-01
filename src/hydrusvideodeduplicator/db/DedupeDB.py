@@ -3,6 +3,7 @@ from __future__ import annotations
 import logging
 import os
 import sqlite3
+from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -128,6 +129,24 @@ class DedupeDb:
 
     def begin_transaction(self):
         self.execute("BEGIN TRANSACTION")
+
+    @contextmanager
+    def atomic(self):
+        """
+        Undo everything executed in this context if it is interrupted.
+
+        Do not commit inside of this context.
+        """
+        if not self.conn.in_transaction:
+            self.begin_transaction()
+        self.execute("SAVEPOINT atomic")
+        try:
+            yield
+        except BaseException:
+            self.execute("ROLLBACK TO atomic")
+            raise
+        finally:
+            self.execute("RELEASE atomic")
 
     def close(self):
         self.conn.close()
@@ -548,7 +567,6 @@ Database version {version} is newer than the installed hydrusvideodeduplicator v
             #
             # Different old phashes can be identical after conversion since the quality and frame number are dropped.
             # phashes are unique so the files of any such duplicate are moved to the phash that already exists.
-            found_identical_phashes = False
             for phash_id, phash in self.execute("SELECT phash_id, phash FROM shape_perceptual_hashes").fetchall():
                 new_phash = convert_old_vpdq_to_new(phash)
                 existing = self.execute(
@@ -560,7 +578,6 @@ Database version {version} is newer than the installed hydrusvideodeduplicator v
                         {"phash_id": phash_id, "phash": new_phash},
                     )
                 else:
-                    found_identical_phashes = True
                     self.execute(
                         "UPDATE OR REPLACE shape_perceptual_hash_map SET phash_id = :new_id WHERE phash_id = :old_id",
                         {"new_id": existing[0], "old_id": phash_id},
@@ -576,9 +593,7 @@ Database version {version} is newer than the installed hydrusvideodeduplicator v
                     {"file_hash": file_hash, "phash": convert_old_vpdq_to_new(phash)},
                 )
 
-            if found_identical_phashes:
-                # The removed phashes were nodes in the search tree so it has to be rebuilt.
-                self.clear_search_tree()
+            # Note: Any removed phashes are still nodes in the search tree. The upgrade to 0.13.0 replaces the tree.
 
             self.execute("UPDATE version SET version = :version", {"version": "0.10.0"})
             # Note: We need to keep re-running get_version so that we can progressively upgrade.
@@ -596,11 +611,62 @@ Database version {version} is newer than the installed hydrusvideodeduplicator v
                 self.execute("DELETE FROM shape_perceptual_hash_map WHERE hash_id = :hash_id", {"hash_id": hash_id})
                 self.execute("DELETE FROM shape_search_cache WHERE hash_id = :hash_id", {"hash_id": hash_id})
             if hash_ids:
-                print(f"[yellow]{len(hash_ids)} files had a missing perceptual hash and will be hashed again.")
+                print(
+                    f"[yellow]{len(hash_ids)} files had a missing perceptual hash "
+                    "and will be automatically hashed again."
+                )
 
-            # Rebuild the search tree if it's missing any nodes.
-            if self.execute(f"SELECT 1 FROM shape_vptree WHERE {missing_phash} LIMIT 1").fetchone():
-                self.clear_search_tree()
+            # The search tree has to be replaced because:
+            # - It could be damaged by inserting identical phashes or by interrupting inserts or maintenance. Files in
+            #   the disconnected parts of the tree were never found by searches. See github issue #80.
+            # - The distance between two phashes used to depend on their order so the radii are outdated.
+            #
+            # Link every phash into a single chain instead of inserting them into a new tree to make this less painful
+            # time-wise.
+            # This should't be slower to search because most videos are not similar at all, so they all have the same
+            # distance and the tree is practically a chain anyway.
+            # The radius is the max distance so everything is inside it and searches never skip a node.
+            MAX_DISTANCE = 101
+            chain = [
+                phash_id
+                for (phash_id,) in self.execute(
+                    "SELECT DISTINCT phash_id FROM shape_perceptual_hash_map ORDER BY phash_id"
+                )
+            ]
+            self.execute("DELETE FROM shape_vptree")
+            self.execute("DELETE FROM shape_maintenance_branch_regen")
+            parent_id = None
+            num_nodes_below = len(chain)
+            for phash_id in chain:
+                num_nodes_below -= 1
+
+                # Add the node to the end of the chain.
+                self.execute(
+                    "INSERT INTO shape_vptree ( phash_id, parent_id, radius, inner_id, inner_population, outer_id, outer_population ) VALUES ( :phash_id, :parent_id, :radius, NULL, :inner_population, NULL, 0 )",  # noqa: E501
+                    {
+                        "phash_id": phash_id,
+                        "parent_id": parent_id,
+                        "radius": MAX_DISTANCE,
+                        "inner_population": num_nodes_below,
+                    },
+                )
+
+                # Link the previous node to it.
+                if parent_id is not None:
+                    self.execute(
+                        "UPDATE shape_vptree SET inner_id = :phash_id WHERE phash_id = :parent_id",
+                        {"phash_id": phash_id, "parent_id": parent_id},
+                    )
+
+                parent_id = phash_id
+
+            # Previous searches could have missed duplicates for the same reasons so search for every file again.
+            self.execute("UPDATE shape_search_cache SET searched_distance = NULL")
+            if chain:
+                print(
+                    "[yellow]Previous versions could miss some duplicates. "
+                    "All files will automatically be searched again, which may take a while."
+                )
 
             self.execute("UPDATE version SET version = :version", {"version": "0.13.0"})
             # Note: We need to keep re-running get_version so that we can progressively upgrade.

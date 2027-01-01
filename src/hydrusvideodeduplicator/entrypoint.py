@@ -10,12 +10,14 @@ from pathlib import Path
 
 import typer
 from rich import print
+from rich.markup import escape
 
 from hydrusvideodeduplicator.__about__ import __version__
 from hydrusvideodeduplicator.client import (
     ClientAPIException,
     FailedHVDClientConnection,
     HVDClient,
+    InvalidQuery,
     create_client,
 )
 from hydrusvideodeduplicator.config import Config
@@ -232,11 +234,16 @@ def main(
         deduper.hydlog.setLevel(logging.DEBUG)
         deduper._DEBUG = True
 
-    num_similar_pairs = deduper.deduplicate(
-        skip_hashing=skip_hashing,
-    )
-
-    db.close()
+    try:
+        num_similar_pairs = deduper.deduplicate(
+            skip_hashing=skip_hashing,
+        )
+    except InvalidQuery as exc:
+        # Queries can contain square brackets, which would be treated as formatting if they aren't escaped.
+        print_and_log(logger, escape(exc.pretty_msg), logging.ERROR)
+        exit_from_failure()
+    finally:
+        db.close()
 
     return num_similar_pairs
 

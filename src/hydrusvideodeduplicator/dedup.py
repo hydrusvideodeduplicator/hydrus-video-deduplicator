@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from rich import print
+from rich.markup import escape
 from tqdm import tqdm
 
 if TYPE_CHECKING:
@@ -199,7 +200,7 @@ class HydrusVideoDeduplicator:
             custom_query = [x for x in custom_query if x.strip()]
             if len(custom_query) > 0:
                 search_tags.extend(custom_query)
-                print(f"[yellow]Custom Query: {custom_query}")
+                print(f"[yellow]Custom Query: {escape(str(custom_query))}")
         return search_tags
 
     def deduplicate(

@@ -16,7 +16,7 @@ QLineEdit {
     color: #e8e8e8;
     border: 1.5px solid #3a3a3a;
     border-radius: 4px;
-    padding: 8px 10px;
+    padding: 5px 10px;
     font-size: 12pt;
     selection-background-color: #0d47a1;
 }

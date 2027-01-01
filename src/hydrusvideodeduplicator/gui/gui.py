@@ -16,6 +16,8 @@ from PySide6.QtCore import Qt, Signal, QObject, Slot, QThread, QSemaphore
 from PySide6.QtGui import QFont
 from dataclasses import dataclass
 import functools
+import html
+import json
 from pathlib import Path
 
 if TYPE_CHECKING:
@@ -23,12 +25,15 @@ if TYPE_CHECKING:
 
 
 from hydrusvideodeduplicator.client import (
+    QUERY_EXAMPLES_URL,
     ClientAPIException,
     FailedHVDClientConnection,
+    InvalidQuery,
     create_client,
 )
 
 import logging
+from rich.markup import escape
 from hydrusvideodeduplicator.db import DedupeDB
 from hydrusvideodeduplicator.__about__ import __version__
 from hydrusvideodeduplicator.config import (
@@ -330,7 +335,7 @@ class MainWindow(QWidget):
         self.config = config
 
         self.setWindowTitle("Hydrus Video Deduplicator")
-        self.setFixedSize(900, 950)
+        self.setFixedSize(900, 1000)
 
         # TODO: Add change db dir button.
 
@@ -400,7 +405,11 @@ class MainWindow(QWidget):
         self.hydrus_query_textbox = QLineEdit(
             placeholderText="OPTIONAL: Hydrus Query (leave empty to deduplicate all videos)"
         )
-        self.hydrus_query_textbox.setToolTip("JSON array of search parameters for what videos to hash.")
+        self.hydrus_query_textbox.setToolTip(
+            'JSON array of search parameters for what videos to hash.\nExample: ["system:archive", "character:batman"]'
+        )
+        if self.config.hydrus_query:
+            self.hydrus_query_textbox.setText(json.dumps(self.config.hydrus_query, ensure_ascii=False))
         self.hydrus_query_textbox.setMaximumHeight(38)
 
         self.failed_page_name_textbox = QLineEdit(placeholderText="OPTIONAL: Failed Page Name")
@@ -520,6 +529,8 @@ If you change this value you should clear the search cache. This isn't cleared a
         config_layout.addWidget(self.similarity_threshold_textbox, 1, 1)
         config_layout.addWidget(QLabel("Failed Page Name"), 2, 0)
         config_layout.addWidget(self.failed_page_name_textbox, 2, 1)
+        config_layout.addWidget(QLabel("Hydrus Query"), 3, 0)
+        config_layout.addWidget(self.hydrus_query_textbox, 3, 1)
         config_layout.setColumnStretch(1, 1)
         layout.addLayout(config_layout)
 
@@ -701,12 +712,28 @@ If you change this value you should clear the search cache. This isn't cleared a
     @ignore_after_close
     def dedupe_completed_callback(self, dedupe_completed_result: str | None, exc: Exception | None):
         self.deduplicate_btn.setEnabled(True)
-        result_msg = (
-            f"Deduplication was successful!\nNumber of similar pairs found: {dedupe_completed_result}\nOpen the Hydrus duplicates processing page to process any potential duplicate pairs."  # noqa: E501
-            if dedupe_completed_result
-            else f"Deduplication failed.\nError: {exc.pretty_msg + '\n\nException:\n' + str(exc) if isinstance(exc, ClientAPIException) else exc}"  # noqa: E501
-        )
-        if not dedupe_completed_result:
+        if isinstance(exc, InvalidQuery):
+            print_and_log(self.logger, escape(exc.pretty_msg), logging.ERROR)
+            dialog = QMessageBox(
+                QMessageBox.Icon.Warning,
+                "Invalid Hydrus Query",
+                f"{html.escape(str(exc))}<br><br>Check your query for typos.<br>"
+                f'<a href="{QUERY_EXAMPLES_URL}" style="color: #4a9eff;">See query examples in the Hydrus docs.</a>',
+                QMessageBox.StandardButton.Ok,
+                self,
+            )
+            dialog.setTextFormat(Qt.TextFormat.RichText)
+            dialog.exec()
+            # Let the user fix it right away.
+            self.hydrus_query_textbox.setFocus()
+            return
+        if dedupe_completed_result:
+            result_msg = f"Deduplication was successful!\nNumber of similar pairs found: {dedupe_completed_result}\nOpen the Hydrus duplicates processing page to process any potential duplicate pairs."  # noqa: E501
+        else:
+            # Note: Backslashes inside of the braces of an f-string are a syntax error before Python 3.12, so don't
+            # change this until that support is dropped.
+            error = f"{exc.pretty_msg}\n\nException:\n{exc}" if isinstance(exc, ClientAPIException) else exc
+            result_msg = f"Deduplication failed.\nError: {error}"
             print_and_log(self.logger, result_msg, logging.ERROR)
         QMessageBox.information(
             self,
@@ -916,10 +943,18 @@ If you change this value you should clear the search cache. This isn't cleared a
         if similarity_threshold < 0.0 or similarity_threshold > 100.0:
             raise RuntimeError(f"Invalid similarity threshold: '{similarity_threshold}'. Must be between 0 and 100.")
 
-        # TODO: Validate the format of this. This should be a json string (or find a better UX way to input).
-        custom_query = self.hydrus_query_textbox.text()
-        if len(custom_query) == 0:
-            custom_query = None
+        custom_query = None
+        custom_query_text = self.hydrus_query_textbox.text().strip()
+        if custom_query_text:
+            try:
+                custom_query = json.loads(custom_query_text)
+            except json.JSONDecodeError:
+                pass
+            if not isinstance(custom_query, list) or not all(isinstance(tag, str) for tag in custom_query):
+                raise RuntimeError(
+                    f"Invalid Hydrus query: '{custom_query_text}'. "
+                    'Must be a JSON array, e.g. ["system:archive", "character:batman"]'
+                )
 
         failed_page_name = self.failed_page_name_textbox.text()
         if len(failed_page_name) == 0:

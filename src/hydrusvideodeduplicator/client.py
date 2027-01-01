@@ -14,6 +14,8 @@ from urllib3.connection import NewConnectionError
 import hydrusvideodeduplicator.hydrus_api as hydrus_api
 import hydrusvideodeduplicator.hydrus_api.utils as hydrus_api_utils
 
+QUERY_EXAMPLES_URL = "https://hydrusnetwork.github.io/hydrus/developer_api.html#get_files_search_files"
+
 
 class ClientAPIException(Exception):
     """Base exception for HVDClient failures."""
@@ -29,6 +31,18 @@ class FailedHVDClientConnection(ClientAPIException):
 
 class InsufficientPermissions(ClientAPIException):
     """Raise for when Hydrus API key permissions are insufficient."""
+
+
+class InvalidQuery(ClientAPIException):
+    """Raise for when Hydrus doesn't understand a search query."""
+
+
+def get_hydrus_error_message(exc: hydrus_api.APIError) -> str:
+    """Get only the human-readable part of a Hydrus API error, or the whole response if there isn't one."""
+    try:
+        return str(exc.response.json()["error"])
+    except (ValueError, KeyError, TypeError):
+        return str(exc)
 
 
 class HVDClient:
@@ -77,7 +91,8 @@ class HVDClient:
             file_service = services["services"].get(file_service_key)
             if file_service is None:
                 raise ClientAPIException(
-                    "Invalid file service key. Copy the key from Hydrus. (hint: services -> review -> copy service key)",
+                    "Invalid file service key. Copy the key from Hydrus. "
+                    "(hint: services -> review -> copy service key)",
                     f"There is no service in Hydrus with the key '{file_service_key}'.",
                 )
 
@@ -119,15 +134,25 @@ class HVDClient:
         Get video hashes from Hydrus from a list of search tags.
 
         Get video hashes that have the given search tags.
+
+        Throws InvalidQuery if Hydrus can't understand the search tags.
         """
-        all_video_hashes = self.client.search_files(
-            tags=search_tags,
-            file_service_keys=self.file_service_keys,
-            file_sort_type=hydrus_api.FileSortType.FILE_SIZE,
-            return_hashes=True,
-            file_sort_asc=True,
-            return_file_ids=False,
-        )["hashes"]
+        try:
+            all_video_hashes = self.client.search_files(
+                tags=search_tags,
+                file_service_keys=self.file_service_keys,
+                file_sort_type=hydrus_api.FileSortType.FILE_SIZE,
+                return_hashes=True,
+                file_sort_asc=True,
+                return_file_ids=False,
+            )["hashes"]
+        except hydrus_api.MissingParameter as exc:  # Any "bad request" response.
+            error = get_hydrus_error_message(exc)
+            raise InvalidQuery(
+                f"Invalid Hydrus query: {error}\n"
+                f"Check it for typos. See these query examples in the Hydrus docs: {QUERY_EXAMPLES_URL}",
+                error,
+            ) from exc
         return all_video_hashes
 
     def reset_potential_duplicates(self, file_hashes: Iterable[str]):

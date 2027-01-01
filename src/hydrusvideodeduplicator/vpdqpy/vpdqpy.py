@@ -64,7 +64,7 @@ class Vpdq:
                 raise ValueError("Video stream not found.")
 
             video = container.streams.video[0]
-            video.thread_type = "AUTO"
+            video.codec_context.thread_type = "AUTO"
 
             average_fps: int = 1
             # Some videos, like small GIFs, will have a NoneType FPS

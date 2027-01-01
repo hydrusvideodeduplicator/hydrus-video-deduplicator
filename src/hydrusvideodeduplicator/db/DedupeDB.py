@@ -305,9 +305,6 @@ class DedupeDb:
         perceptual_hash_id = self.get_phash_id(perceptual_hash)
         assert perceptual_hash_id is not None
 
-        tree = VpTreeManager(self)
-        tree.add_leaf(perceptual_hash_id, perceptual_hash)
-
         already_exists = self.execute(
             "SELECT hash_id FROM shape_perceptual_hash_map WHERE hash_id = :hash_id", {"hash_id": hash_id}
         ).fetchone()

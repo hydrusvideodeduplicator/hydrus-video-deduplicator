@@ -160,6 +160,8 @@ class VpTreeManager:
         self._non_vp_treed_perceptual_hash_ids = set()
         self._root_node_perceptual_hash_id = None
         self._reported_on_a_broken_branch = False
+        self._searcher = None
+        self._searcher_phash_ids = []
 
     def add_leaf(self, perceptual_hash_id, perceptual_hash):
         already_in_tree = self.db.execute(
@@ -703,96 +705,21 @@ class VpTreeManager:
                 similar_hash_ids_and_distances.extend([(similar_hash_id, 0) for similar_hash_id in similar_hash_ids])
 
         else:
-            search_radius = max_hamming_distance
-
-            if self._root_node_perceptual_hash_id is None:
-                top_node_result = self.db.execute(
-                    "SELECT phash_id FROM shape_vptree WHERE parent_id IS NULL;"
-                ).fetchone()
-
-                if top_node_result is None:
-                    return similar_hash_ids_and_distances
-
-                (self._root_node_perceptual_hash_id,) = top_node_result
+            if self._searcher is None:
+                rows = self.db.execute(
+                    "SELECT phash_id, phash FROM shape_perceptual_hashes WHERE LENGTH(phash) % 32 = 0 ORDER BY phash_id"
+                ).fetchall()
+                self._searcher_phash_ids = [phash_id for phash_id, _ in rows]
+                self._searcher = vpdq.VpdqSearcher([phash for _, phash in rows])
 
             similar_perceptual_hash_ids_to_distances = {}
-
-            num_cycles = 0
-            total_nodes_searched = 0
-
+            min_similarity = 101 - max_hamming_distance  # The inverse of fix_vpdq_similarity.
             for search_perceptual_hash in search_perceptual_hashes:
-                next_potentials = [self._root_node_perceptual_hash_id]
-
-                while len(next_potentials) > 0:
-                    current_potentials = next_potentials
-                    next_potentials = []
-
-                    num_cycles += 1
-                    total_nodes_searched += len(current_potentials)
-
-                    # this is no longer an iterable inside the main node SELECT because it was causing crashes on linux!!  # noqa: E501
-                    # after investigation, it seemed to be SQLite having a problem with part of Get64BitHammingDistance touching perceptual_hashes it presumably was still hanging on to  # noqa: E501
-                    # the crash was in sqlite code, again presumably on subsequent fetch
-                    # adding a fake delay in seemed to fix it also. guess it was some memory maintenance buffer/bytes thing  # noqa: E501
-                    # anyway, we now just get the whole lot of results first and then work on the whole lot
-                    # UPDATE: we moved to a cache finally, so the iteration danger is less worrying, but leaving the above up anyway  # noqa: E501
-
-                    self._try_to_populate_perceptual_hash_to_vptree_node_cache(current_potentials)
-
-                    for node_perceptual_hash_id in current_potentials:
-                        if node_perceptual_hash_id not in self._perceptual_hash_id_to_vp_tree_node_cache:
-                            # something crazy happened, probably a broken tree branch, move on
-                            continue
-
-                        (node_perceptual_hash, node_radius, inner_perceptual_hash_id, outer_perceptual_hash_id) = (
-                            self._perceptual_hash_id_to_vp_tree_node_cache[node_perceptual_hash_id]
-                        )
-
-                        # first check the node itself--is it similar?
-
-                        node_hamming_distance = calculate_distance(search_perceptual_hash, node_perceptual_hash)
-
-                        if node_hamming_distance <= search_radius:
-                            if node_perceptual_hash_id in similar_perceptual_hash_ids_to_distances:
-                                current_distance = similar_perceptual_hash_ids_to_distances[node_perceptual_hash_id]
-
-                                similar_perceptual_hash_ids_to_distances[node_perceptual_hash_id] = min(
-                                    node_hamming_distance, current_distance
-                                )
-
-                            else:
-                                similar_perceptual_hash_ids_to_distances[node_perceptual_hash_id] = (
-                                    node_hamming_distance
-                                )
-
-                        # now how about its children--where should we search next?
-
-                        if node_radius is not None:
-                            # we have two spheres--node and search--their centers separated by node_hamming_distance
-                            # we want to search inside/outside the node_sphere if the search_sphere intersects with those spaces  # noqa: E501
-                            # there are four possibles:
-                            # (----N----)-(--S--)    intersects with outer only - distance between N and S > their radii
-                            # (----N---(-)-S--)      intersects with both
-                            # (----N-(--S-)-)        intersects with both
-                            # (---(-N-S--)-)         intersects with inner only - distance between N and S + radius_S does not exceed radius_N  # noqa: E501
-
-                            if inner_perceptual_hash_id is not None:
-                                spheres_disjoint = node_hamming_distance > (node_radius + search_radius)
-
-                                if not spheres_disjoint:  # i.e. they intersect at some point
-                                    next_potentials.append(inner_perceptual_hash_id)
-
-                            if outer_perceptual_hash_id is not None:
-                                search_sphere_subset_of_node_sphere = (
-                                    node_hamming_distance + search_radius
-                                ) <= node_radius
-
-                                if (
-                                    not search_sphere_subset_of_node_sphere
-                                ):  # i.e. search sphere intersects with non-node sphere space at some point
-                                    next_potentials.append(outer_perceptual_hash_id)
-
-            log.debug(f"Similar file search touched {total_nodes_searched} nodes over {num_cycles} cycles.")
+                for index, similarity in self._searcher.search(search_perceptual_hash, 31, min_similarity):
+                    phash_id = self._searcher_phash_ids[index]
+                    distance = fix_vpdq_similarity(similarity)
+                    current_distance = similar_perceptual_hash_ids_to_distances.get(phash_id, distance)
+                    similar_perceptual_hash_ids_to_distances[phash_id] = min(distance, current_distance)
 
             # so, now we have perceptual_hash_ids and distances. let's map that to actual files.
             # files can have multiple perceptual_hashes, and perceptual_hashes can refer to multiple files, so let's make sure we are setting the smallest distance we found  # noqa: E501

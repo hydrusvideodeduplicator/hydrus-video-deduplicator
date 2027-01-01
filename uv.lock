@@ -322,34 +322,7 @@ wheels = [
 [[package]]
 name = "hvdaccelerators"
 version = "0.5.0"
-source = { registry = "https://pypi.org/simple" }
-sdist = { url = "https://files.pythonhosted.org/packages/dd/3e/baf1dbe07c2aa55ada73a49355c77653ab2b3f6fc1c8e86581a14a985eff/hvdaccelerators-0.5.0.tar.gz", hash = "sha256:5375489ae31455f272ca9509dbcfd2c5e110e3cb1be27bb1563943a5a0c53cf8", size = 30676, upload-time = "2027-01-01T10:16:01.232Z" }
-wheels = [
-    { url = "https://files.pythonhosted.org/packages/aa/bd/07149b1c33d997ab76b524b46a6c539297796fd83999487365286ed83b2c/hvdaccelerators-0.5.0-cp310-cp310-macosx_11_0_arm64.whl", hash = "sha256:0df620022929223c1d91e2b68c6e3b2a39d8c1d3bdde7c2236763f92ffa50724", size = 113656, upload-time = "2027-01-01T10:15:31.849Z" },
-    { url = "https://files.pythonhosted.org/packages/67/c6/cf974d896c71c6646dd4a2277a03f3084f84b4ad3ae473bc015f0c236b03/hvdaccelerators-0.5.0-cp310-cp310-manylinux_2_26_aarch64.manylinux_2_28_aarch64.whl", hash = "sha256:f1b0fab2adc0b48e5d414b18e160cd6c3f11b7f0cc52394592ef160c7e21185f", size = 127381, upload-time = "2027-01-01T10:15:32.997Z" },
-    { url = "https://files.pythonhosted.org/packages/74/99/eb909970f09781915bb81695d322f52dd77cb9d67878b2c6f44432b6c2bc/hvdaccelerators-0.5.0-cp310-cp310-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:88ebd18ec181ab944f9d5ac8ff820480d76086b6eb90083659a65e401cfd960a", size = 133435, upload-time = "2027-01-01T10:15:34.552Z" },
-    { url = "https://files.pythonhosted.org/packages/df/67/c22d57373feeae1210f55efa8911e23b0a63ab19b709dfcdbcee3ca46595/hvdaccelerators-0.5.0-cp310-cp310-win_amd64.whl", hash = "sha256:2317685fbf94b86ecb94bb28516f5e2938c29b739d9844fdf1c03d737399ada0", size = 498618, upload-time = "2027-01-01T10:15:36.11Z" },
-    { url = "https://files.pythonhosted.org/packages/27/0f/4910ecbb94556006766f299742ecca8fc1f6b3e16a2b067c6d1dd61a516d/hvdaccelerators-0.5.0-cp311-cp311-macosx_11_0_arm64.whl", hash = "sha256:e9059f8d0129bd8a40c2359ddc253692b976a87428af24a899450ed653452db5", size = 114790, upload-time = "2027-01-01T10:15:37.659Z" },
-    { url = "https://files.pythonhosted.org/packages/f2/0c/554b14c853b115ea0f86be28396656ee56e09a570e36af36cab92c661d94/hvdaccelerators-0.5.0-cp311-cp311-manylinux_2_26_aarch64.manylinux_2_28_aarch64.whl", hash = "sha256:405e1f96705911345634e5eaacc25ba08876721640b75d0a576ab37471e18a93", size = 128511, upload-time = "2027-01-01T10:15:38.917Z" },
-    { url = "https://files.pythonhosted.org/packages/28/23/83fa93110cb26e8e46be9ce33e7dc94fd8122d7099c01854f9d86688873b/hvdaccelerators-0.5.0-cp311-cp311-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:380ab5faa3634ba8dfe76e7e17821cf8d1b4b8be98c2f09a00e6d7c42d585172", size = 134943, upload-time = "2027-01-01T10:15:40.005Z" },
-    { url = "https://files.pythonhosted.org/packages/0a/20/a0c5079787c34d6a5f23a9e2d058693a64adc35d7a1242f776ba47955577/hvdaccelerators-0.5.0-cp311-cp311-win_amd64.whl", hash = "sha256:55f296e6536f1d07e34c3e19342901ba91dbd775f83c052b194e492d7380066b", size = 499685, upload-time = "2027-01-01T10:15:41.233Z" },
-    { url = "https://files.pythonhosted.org/packages/c1/3f/8e5afedefac11c5ae9bf740c46da38e86b66deb1443570bde1c728952444/hvdaccelerators-0.5.0-cp312-cp312-macosx_11_0_arm64.whl", hash = "sha256:70084d76f30d87d67c5e700d3c00dd13a49bb1e0888b42ec90c57c56f953366f", size = 115245, upload-time = "2027-01-01T10:15:42.548Z" },
-    { url = "https://files.pythonhosted.org/packages/2e/f6/512a0e48ade1540ce17d7594ef0c8e24e9e3c83416041e1cd6bfe55c31d1/hvdaccelerators-0.5.0-cp312-cp312-manylinux_2_26_aarch64.manylinux_2_28_aarch64.whl", hash = "sha256:66f535fb0e1c174e06644cbeea200c43c16aeec03883d9148099c7a481676700", size = 128357, upload-time = "2027-01-01T10:15:43.862Z" },
-    { url = "https://files.pythonhosted.org/packages/8f/74/0df2ba6a08091f79038beb63b8b0191c74d1f383f387966094c4e7f055f9/hvdaccelerators-0.5.0-cp312-cp312-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:d97bb527afdb27be187af93e2ca30d64967895f2c6d070ad8cbcbb1b27d91d18", size = 135845, upload-time = "2027-01-01T10:15:44.957Z" },
-    { url = "https://files.pythonhosted.org/packages/e8/9b/66e8566683a30d87af7be8255237e9b611c3ea5179c636fcc49f0750623f/hvdaccelerators-0.5.0-cp312-cp312-win_amd64.whl", hash = "sha256:fc61554f51a076d8f52554c0817218d809b91f63415c721380e7298f4b66cf2f", size = 499182, upload-time = "2027-01-01T10:15:46.179Z" },
-    { url = "https://files.pythonhosted.org/packages/3d/ff/f64b45d299063a5eae045e4a5dfaafdb7da87dc3a00b25cc443714403659/hvdaccelerators-0.5.0-cp313-cp313-macosx_11_0_arm64.whl", hash = "sha256:d4f27e05a7391b89f6cd56fe2f8979f7fc2d326bb2939298e4df12d88a83e199", size = 115279, upload-time = "2027-01-01T10:15:47.365Z" },
-    { url = "https://files.pythonhosted.org/packages/83/aa/a64be3810aad9555d24c4839149b03d76e4f20952f1aea059bef428b170c/hvdaccelerators-0.5.0-cp313-cp313-manylinux_2_26_aarch64.manylinux_2_28_aarch64.whl", hash = "sha256:9647dddaaa23124e2b66b1a4fa47ee6d168664da1fde2f434c6db314154eb156", size = 128317, upload-time = "2027-01-01T10:15:48.542Z" },
-    { url = "https://files.pythonhosted.org/packages/3d/b1/c2fc39ea1d85e46db38ce121d832134e099bef33f9878e7038905b6223cd/hvdaccelerators-0.5.0-cp313-cp313-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:5732eba62e907c40af34d09719e13990c212cc35422fc472db62b546e9e0bf3a", size = 135653, upload-time = "2027-01-01T10:15:49.618Z" },
-    { url = "https://files.pythonhosted.org/packages/6e/70/894d2574463b8f96a09417150cbffe9a2d8cea77d4ce1adae8e89682e2c5/hvdaccelerators-0.5.0-cp313-cp313-win_amd64.whl", hash = "sha256:c87efdfc48ee199f9484d0c6d21557a143f8c310b8d41cb61d83ae6116ec4752", size = 499185, upload-time = "2027-01-01T10:15:50.81Z" },
-    { url = "https://files.pythonhosted.org/packages/17/0e/6682cd4491799923a0d584bc16bbb2dfb0af3c14e651fdd1b9fd9eb6d3b8/hvdaccelerators-0.5.0-cp314-cp314-macosx_11_0_arm64.whl", hash = "sha256:21428fd2c685eff0396f0f3690a21616eb71c28b6039d75cb4bb918574a299d3", size = 115608, upload-time = "2027-01-01T10:15:51.953Z" },
-    { url = "https://files.pythonhosted.org/packages/bf/74/f006426740877e32b332ce8baf97605d7de56f8c22bc223a9607c1f822f0/hvdaccelerators-0.5.0-cp314-cp314-manylinux_2_26_aarch64.manylinux_2_28_aarch64.whl", hash = "sha256:722bdcd88d2bb896a75a1c17c90a547c74550d663b97d3d64d0da814468a55fb", size = 128953, upload-time = "2027-01-01T10:15:53.029Z" },
-    { url = "https://files.pythonhosted.org/packages/4b/8c/9aec76defe4d6087d8bd9bbe0e933d99d5f59536f1212c56d33b0eedab73/hvdaccelerators-0.5.0-cp314-cp314-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:1cb491fb7b23a07fd279b4c5d84394b878bff7566714563614bcd946a130615d", size = 136143, upload-time = "2027-01-01T10:15:54.152Z" },
-    { url = "https://files.pythonhosted.org/packages/5a/72/06940071db09015806a2e164e51c0250806983e2e4d66d60ddec462ad535/hvdaccelerators-0.5.0-cp314-cp314-win_amd64.whl", hash = "sha256:4ab96c9a2d9505ee53dee19c08f95416e1a3f70f2b4c3116c732827048f0da05", size = 517196, upload-time = "2027-01-01T10:15:55.434Z" },
-    { url = "https://files.pythonhosted.org/packages/fd/19/9a07a72d99ae23a7a11a2813fd00dc06923ab445e7cf52bdc41ca97bb290/hvdaccelerators-0.5.0-cp315-cp315-macosx_11_0_arm64.whl", hash = "sha256:19e20cb1ba290d237718c61556854b4818db2106c07f43bccdfb2d23bc116120", size = 115600, upload-time = "2027-01-01T10:15:56.574Z" },
-    { url = "https://files.pythonhosted.org/packages/7a/2a/614ec7bde45073024969aa989e808b1e636d9d8f7fb007cd387218b7f56b/hvdaccelerators-0.5.0-cp315-cp315-manylinux_2_26_aarch64.manylinux_2_28_aarch64.whl", hash = "sha256:ca58e9a0a32c1a61fcc2f5b1a158f8e7fb3582b786549c12a5e7ec147f19ff90", size = 128963, upload-time = "2027-01-01T10:15:57.679Z" },
-    { url = "https://files.pythonhosted.org/packages/9d/ac/b76e5802995c8d3bc112a010204d6313df601bbd8969c53f5394677adda1/hvdaccelerators-0.5.0-cp315-cp315-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:0c0845b9ccec51680aba73c8728b48147cf37a4ee5adc1a1f115ed6b6a62f23f", size = 136142, upload-time = "2027-01-01T10:15:58.859Z" },
-    { url = "https://files.pythonhosted.org/packages/fe/2a/e8c069fd35b3874c443992f5dcdd83f6fdc07e200509ace5d2d4041ceff2/hvdaccelerators-0.5.0-cp315-cp315-win_amd64.whl", hash = "sha256:ec352e4d54d99b7902b3f8c893df6fec6293f3ec4a9e50c655bc3f1af079c125", size = 517195, upload-time = "2027-01-01T10:16:00.02Z" },
-]
+source = { git = "https://github.com/hydrusvideodeduplicator/hvdaccelerators.git?rev=fast-search#f76daabdc0a067db84280b990c409e055cf6bd60" }
 
 [[package]]
 name = "hydrusvideodeduplicator"
@@ -376,7 +349,7 @@ gui = [
 [package.metadata]
 requires-dist = [
     { name = "av" },
-    { name = "hvdaccelerators", specifier = ">=0.5.0" },
+    { name = "hvdaccelerators", git = "https://github.com/hydrusvideodeduplicator/hvdaccelerators.git?rev=fast-search" },
     { name = "platformdirs" },
     { name = "pyside6-essentials", marker = "extra == 'gui'" },
     { name = "python-dotenv" },

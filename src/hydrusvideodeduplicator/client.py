@@ -62,7 +62,11 @@ class HVDClient:
         return file_service_keys
 
     def verify_file_service_keys(self) -> None:
-        """Verify that the supplied file_service_key is a valid key for a local file service."""
+        """
+        Verify that the supplied file service keys are valid keys for local file services.
+
+        Throws ClientAPIException if any are not.
+        """
         valid_service_types = [
             hydrus_api.ServiceType.ALL_LOCAL_FILES,
             hydrus_api.ServiceType.FILE_DOMAIN,
@@ -72,11 +76,17 @@ class HVDClient:
         for file_service_key in self.file_service_keys:
             file_service = services["services"].get(file_service_key)
             if file_service is None:
-                raise KeyError(f"Invalid file service key: '{file_service_key}'")
+                raise ClientAPIException(
+                    "Invalid file service key. Copy the key from Hydrus. (hint: services -> review -> copy service key)",
+                    f"There is no service in Hydrus with the key '{file_service_key}'.",
+                )
 
             service_type = file_service.get("type")
             if service_type not in valid_service_types:
-                raise KeyError("File service key must be a local file service")
+                raise ClientAPIException(
+                    "Invalid file service key. It must be for a local file service, e.g. 'my files'.",
+                    f"The service with the key '{file_service_key}' is not a local file service.",
+                )
 
     def get_hydrus_api_version(self) -> str:
         api_version_req = self.client.get_api_version()

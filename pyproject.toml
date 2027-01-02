@@ -29,7 +29,7 @@ dependencies = [
     "requests",
     # vpdqpy dependencies
     "av",
-    "hvdaccelerators>=0.5.0",
+    "hvdaccelerators>=0.6.0",
 ]
 
 [project.optional-dependencies]
@@ -41,6 +41,9 @@ gui = [
 Documentation = "https://github.com/hydrusvideodeduplicator/hydrus-video-deduplicator#readme"
 Issues = "https://github.com/hydrusvideodeduplicator/hydrus-video-deduplicator/issues"
 Source = "https://github.com/hydrusvideodeduplicator/hydrus-video-deduplicator"
+
+[tool.hatch.metadata]
+allow-direct-references = false # Change to true when testing dependencies with direct references e.g., git. Change it back before releasing because pypi rejects direct references.
 
 [tool.hatch.build]
 exclude = [

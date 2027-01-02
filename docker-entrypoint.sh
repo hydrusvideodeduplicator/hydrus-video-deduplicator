@@ -20,8 +20,6 @@ Command=(python -m hydrusvideodeduplicator)
 
 [[ ${SKIP_HASHING} = "true" ]] && Command+=(--skip-hashing) || Command+=(--no-skip-hashing)
 
-[[ ${CLEAR_SEARCH_TREE} = "true" ]] && Command+=(--clear-search-tree) || Command+=(--no-clear-search-tree)
-
 [[ ${CLEAR_SEARCH_CACHE} = "true" ]] && Command+=(--clear-search-cache) || Command+=(--no-clear-search-cache)
 
 [[ ${VERBOSE} = "true" ]] && Command+=(--verbose) || Command+=(--no-verbose)

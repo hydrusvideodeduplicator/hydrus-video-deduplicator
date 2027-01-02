@@ -45,7 +45,6 @@ from hydrusvideodeduplicator.dedup import (
     DedupeProgress,
     NoneProgress,
     HashingProgress,
-    BuildingSearchTreeProgress,
     SearchingForDuplicatesProgress,
     DoneProgress,
 )
@@ -238,17 +237,6 @@ class Worker(QObject):
         print_and_log(self.logger, "Cleared the search cache.")
 
     @Slot()
-    def clear_search_tree_connection(self):
-        if self.db is None:
-            raise RuntimeError("Search tree connection attempted, but DB was not initialized.")
-
-        print_and_log(self.logger, "Clearing the search tree.")
-        self.db.begin_transaction()
-        with self.db.conn:
-            self.db.clear_search_tree()
-        print_and_log(self.logger, "Cleared the search tree.")
-
-    @Slot()
     def db_stats(self):
         if self.db is None:
             raise RuntimeError("DB stats connection attempted, but DB was not initialized.")
@@ -322,7 +310,6 @@ class MainWindow(QWidget):
     test_api_connection_requested = Signal(HydrusRequestParameters)
     init_requested = Signal(logging.Logger, QSemaphore)
     init_db_requested = Signal(Path)
-    clear_search_tree_requested = Signal()
     clear_search_cache_requested = Signal()
     reset_hydrus_potential_duplicates_requested = Signal(HydrusRequestParameters)
     db_stats_requested = Signal()
@@ -458,10 +445,6 @@ If you change this value you should clear the search cache. This isn't cleared a
         self.clear_search_cache_btn.setFixedHeight(40)
         self.clear_search_cache_btn.clicked.connect(self.clear_search_cache_callback)
 
-        self.clear_search_tree_btn = QPushButton("Clear Search Tree")
-        self.clear_search_tree_btn.setFixedHeight(40)
-        self.clear_search_tree_btn.clicked.connect(self.clear_search_tree_callback)
-
         self.reset_hydrus_potential_duplicates_btn = QPushButton("Reset Potential Duplicates Video Pairs")
         self.reset_hydrus_potential_duplicates_btn.setToolTip(
             "Reset potential duplicates video pairs in Hydrus. This will also clear your local video dedupe search cache."  # noqa: E501
@@ -540,8 +523,7 @@ If you change this value you should clear the search cache. This isn't cleared a
         db_buttons_layout.setSpacing(10)
         db_buttons_layout.addWidget(self.db_stats_btn, 0, 0)
         db_buttons_layout.addWidget(self.test_api_connection_btn, 0, 1)
-        db_buttons_layout.addWidget(self.clear_search_cache_btn, 1, 0)
-        db_buttons_layout.addWidget(self.clear_search_tree_btn, 1, 1)
+        db_buttons_layout.addWidget(self.clear_search_cache_btn, 1, 0, 1, 2)
         db_buttons_layout.addWidget(self.reset_hydrus_potential_duplicates_btn, 2, 0, 1, 2)
         db_buttons_layout.addWidget(self.run_db_maintenance_btn, 3, 0, 1, 2)
         db_buttons_layout.setColumnStretch(0, 1)
@@ -580,7 +562,6 @@ If you change this value you should clear the search cache. This isn't cleared a
         self.init_requested.connect(self.worker.init)
         self.init_db_requested.connect(self.worker.init_db_connection)
         self.clear_search_cache_requested.connect(self.worker.clear_search_cache_connection)
-        self.clear_search_tree_requested.connect(self.worker.clear_search_tree_connection)
         self.db_stats_requested.connect(self.worker.db_stats)
         self.reset_hydrus_potential_duplicates_requested.connect(self.worker.reset_hydrus_potential_duplicates)
         self.run_db_maintenance_requested.connect(self.worker.run_db_maintenance)
@@ -631,11 +612,6 @@ If you change this value you should clear the search cache. This isn't cleared a
             percentage = int((progress.complete / progress.total * 100) if progress.total > 0 else 0)
             self.progress_label.setText(
                 f"Progress: <b>Perceptually hashing files</b><br/>{progress.complete} / {progress.total} files ({percentage}%)"  # noqa: E501
-            )
-        elif isinstance(progress, BuildingSearchTreeProgress):
-            percentage = int((progress.complete / progress.total * 100) if progress.total > 0 else 0)
-            self.progress_label.setText(
-                f"Progress: <b>Building search tree</b><br/>{progress.complete} / {progress.total} ({percentage}%)"
             )
         elif isinstance(progress, SearchingForDuplicatesProgress):
             percentage = int((progress.complete / progress.total * 100) if progress.total > 0 else 0)
@@ -813,18 +789,6 @@ If you change this value you should clear the search cache. This isn't cleared a
 
         if confirm_btn == QMessageBox.StandardButton.Yes:
             self.clear_search_cache_requested.emit()
-
-    def clear_search_tree_callback(self):
-        confirm_btn = QMessageBox.question(
-            self,
-            "Confirm Clear Search Tree",
-            "Are you sure you want to clear your search tree?",
-            buttons=QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
-            defaultButton=QMessageBox.StandardButton.No,
-        )
-
-        if confirm_btn == QMessageBox.StandardButton.Yes:
-            self.clear_search_tree_requested.emit()
 
     def db_stats_callback(self):
         self.db_stats_requested.emit()

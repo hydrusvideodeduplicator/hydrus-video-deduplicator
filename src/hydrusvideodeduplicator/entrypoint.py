@@ -50,7 +50,6 @@ def main(
         typer.Option(help="Hydrus API Key", show_default=False, prompt=False if config.hydrus_api_key else True),
     ] = config.hydrus_api_key,
     api_url: Annotated[Optional[str], typer.Option(help="Hydrus API URL")] = config.hydrus_api_url,
-    overwrite: Annotated[Optional[Optional[bool]], typer.Option(hidden=True)] = None,  # deprecated
     query: Annotated[Optional[List[str]], typer.Option(help="Custom Hydrus tag query")] = config.hydrus_query,
     threshold: Annotated[
         Optional[float], typer.Option(help="Similarity threshold for a pair of videos where 100 is identical")
@@ -64,9 +63,6 @@ def main(
     verify_cert: Annotated[
         Optional[str], typer.Option(help="Path to TLS cert. This forces verification.")
     ] = config.requests_ca_bundle,
-    clear_search_tree: Annotated[
-        Optional[bool], typer.Option(help="Clear the search tree that tracks what files have already been compared.")
-    ] = False,
     clear_search_cache: Annotated[
         Optional[bool],
         typer.Option(
@@ -112,14 +108,6 @@ def main(
         logging.disable()
 
     DedupeDB.set_db_dir(dedup_database_dir)
-
-    # Print a warning if the deprecated overwrite option is set
-    if overwrite is not None:
-        pretty_overwrite = "--" + ("" if overwrite is True else "no-") + "overwrite"
-        print_and_log(
-            logger,
-            f"WARNING: '{pretty_overwrite}' option was deprecated and does nothing as of 0.7.0. Remove it from your args.",  # noqa: E501
-        )
 
     # CLI overwrites env vars with no default value
     if not api_key:
@@ -198,12 +186,6 @@ def main(
             logger,
             f"Database filesize: {db_stats.file_size} bytes.",
         )
-
-        if clear_search_tree:
-            db.begin_transaction()
-            with db.conn:
-                db.clear_search_tree()
-            print("[green] Cleared the search tree.")
 
         if clear_search_cache:
             db.begin_transaction()

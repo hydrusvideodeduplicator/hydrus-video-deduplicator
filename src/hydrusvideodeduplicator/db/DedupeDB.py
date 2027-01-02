@@ -10,7 +10,6 @@ from pathlib import Path
 from rich import print
 
 from ..__about__ import __version__
-from .vptree import VpTreeManager
 
 
 dedupedblog = logging.getLogger("db")
@@ -170,78 +169,20 @@ class DedupeDb:
         self.execute(
             "CREATE TABLE IF NOT EXISTS shape_perceptual_hash_map ( phash_id INTEGER, hash_id INTEGER, PRIMARY KEY ( phash_id, hash_id ) )"  # noqa: E501
         )
+        self.execute("CREATE INDEX IF NOT EXISTS hash_map_hash_id ON shape_perceptual_hash_map ( hash_id )")
 
-        # vptree tables
-        self.execute(
-            "CREATE TABLE IF NOT EXISTS shape_vptree ( phash_id INTEGER PRIMARY KEY, parent_id INTEGER, radius INTEGER, inner_id INTEGER, inner_population INTEGER, outer_id INTEGER, outer_population INTEGER )"  # noqa: E501
-        )
-        # fmt: off
-        self.execute(
-            "CREATE TABLE IF NOT EXISTS shape_maintenance_branch_regen ( phash_id INTEGER PRIMARY KEY )"
-        )  # noqa: E501
-        # fmt: on
+        # search cache. This tracks which files have already been searched for duplicates and at what threshold.
         self.execute(
             "CREATE TABLE IF NOT EXISTS shape_search_cache ( hash_id INTEGER PRIMARY KEY, searched_distance INTEGER )"
-        )
-
-        # vptree insert queue. this is the list of files and their phashes that need to be inserted into the vptree.
-        # when entries are added to this queue they don't exist at all in the other tables. they don't have a hash_id
-        # or phash_id yet, unless those already exist from other files.
-        # this is just a table to store the phashes until they are properly inserted into the vptree, since inserting
-        # can take a while.
-        self.execute(
-            "CREATE TABLE IF NOT EXISTS phashed_file_queue ( file_hash BLOB_BYTES NOT NULL UNIQUE, phash BLOB_BYTES NOT NULL, PRIMARY KEY ( file_hash, phash ) )"  # noqa: E501
         )
 
     """
     Utility
     """
 
-    def clear_search_tree(self):
-        """Clear the search tree. The search cache will also be cleared. Does not clear the perceptual hash map."""
-        # Note: Need a separate cursor here since we're running queries in the loop that overwrite this cursor.
-        cur = self.conn.cursor()
-        cur.execute("SELECT phash_id, hash_id FROM shape_perceptual_hash_map")
-
-        # Move the files back into the queue so that the tree can be rebuilt.
-        for phash_id, hash_id in cur:
-            phash_result = self.execute(
-                "SELECT phash FROM shape_perceptual_hashes WHERE phash_id = :phash_id", {"phash_id": phash_id}
-            ).fetchone()
-            if not phash_result:
-                # This should not happen. Perceptual hashes should always be in the database if there is a phash_id,
-                # otherwise we have no idea what perceptual hash it is.
-                print(
-                    f"ERROR clearing search tree while to get perceptual_hash from phash_id {phash_id}. perceptual_hash not found. Your DB may be corrupt."  # noqa: E501
-                )
-                continue
-            perceptual_hash = phash_result[0]
-
-            file_hash_result = self.execute(
-                "SELECT file_hash FROM files WHERE hash_id = :hash_id", {"hash_id": hash_id}
-            ).fetchone()
-            if not file_hash_result:
-                # This should not happen. File hashes should always be in the database if there is a hash_id,
-                # otherwise we have no idea what file it is in Hydrus.
-                print(
-                    f"ERROR clearing search tree while to get file_hash from hash_id {hash_id}. file_hash not found. Your DB may be corrupt."  # noqa: E501
-                )
-                continue
-            file_hash = file_hash_result[0]
-
-            self.add_to_phashed_files_queue(file_hash, perceptual_hash)
-
-        self.execute("DELETE FROM shape_vptree")
-        self.execute("DELETE FROM shape_search_cache")
-        self.execute("DELETE FROM shape_maintenance_branch_regen")
-
     def clear_search_cache(self):
         """Clear the search cache for all files."""
-        tree = VpTreeManager(self)
-        result = self.execute("SELECT hash_id FROM shape_search_cache").fetchall()
-        if result:
-            hash_ids = [hash_id[0] for hash_id in result]
-            tree.reset_search(hash_ids)
+        self.execute("UPDATE shape_search_cache SET searched_distance = NULL")
 
     def add_file(self, file_hash: str):
         """Add a file to the db. If it already exists, do nothing."""
@@ -275,24 +216,17 @@ class DedupeDb:
         assert isinstance(result, int)
         return result
 
-    def add_to_phashed_files_queue(self, file_hash: str, perceptual_hash: bytes):
-        """
-        Add a file and its corresponding perceptual hash to the queue to be inserted into the vptree.
-
-        We keep the queue of files to be inserted in the vptree in a separate table to avoid any potential issues
-        with assumptions of what needs to exist when/where for vptree operations.
-
-        If the file hash is already in the queue, it will be replaced with the new perceptual hash.
-        """
-        self.execute(
-            "REPLACE INTO phashed_file_queue ( file_hash, phash ) VALUES ( :file_hash, :phash )",
-            {"file_hash": file_hash, "phash": perceptual_hash},
-        )
+    def add_phashed_file(self, file_hash: str, perceptual_hash: bytes):
+        """Add a file hash and its perceptual hash to the db. If the file already exists then its phash is replaced."""
+        with self.atomic():
+            self.add_file(file_hash)
+            self.add_perceptual_hash(perceptual_hash)
+            self.associate_file_with_perceptual_hash(file_hash, perceptual_hash)
 
     def associate_file_with_perceptual_hash(self, file_hash: str, perceptual_hash: bytes):
         """
         Associate a file with a perceptual hash in the database.
-        This will insert the file into the VpTree.
+        The file will be searched for duplicates in the next search.
         If the file already has a perceptual hash, it will be overwritten.
 
         Note:
@@ -304,9 +238,6 @@ class DedupeDb:
 
         perceptual_hash_id = self.get_phash_id(perceptual_hash)
         assert perceptual_hash_id is not None
-
-        tree = VpTreeManager(self)
-        tree.add_leaf(perceptual_hash_id, perceptual_hash)
 
         already_exists = self.execute(
             "SELECT hash_id FROM shape_perceptual_hash_map WHERE hash_id = :hash_id", {"hash_id": hash_id}
@@ -394,30 +325,18 @@ class DedupeDb:
         return file_hash
 
     def get_phashed_files(self) -> list[str]:
-        """Get the file hashes of all files that are phashed. This includes the files in the phashed_file_queue."""
-        all_phashed_files_query = (
-            "SELECT file_hash FROM files "
-            "WHERE hash_id IN (SELECT hash_id FROM shape_perceptual_hash_map) "
-            "UNION "
-            "SELECT file_hash FROM phashed_file_queue"
+        """Get the file hashes of all files that are phashed."""
+        result = self.execute(
+            "SELECT file_hash FROM files WHERE hash_id IN ( SELECT hash_id FROM shape_perceptual_hash_map )"
         )
-        all_phashed_files = self.execute(all_phashed_files_query)
-        all_phashed_files = [row[0] for row in all_phashed_files]
-        return all_phashed_files
+        return [file_hash for (file_hash,) in result]
 
     def get_num_phashed_files(self) -> int:
-        """Get total number of all files that are phashed.  This includes the files in the phashed_file_queue."""
-        query = """
-            SELECT COUNT(*) FROM (
-                SELECT file_hash FROM files
-                WHERE hash_id IN (SELECT hash_id FROM shape_perceptual_hash_map)
-                UNION
-                SELECT file_hash FROM phashed_file_queue
-            )
-        """
-        cursor = self.execute(query)
-        row = cursor.fetchone()
-        return row[0] if row else 0
+        """Get total number of all files that are phashed."""
+        (count,) = self.execute(
+            "SELECT COUNT(*) FROM files WHERE hash_id IN ( SELECT hash_id FROM shape_perceptual_hash_map )"
+        ).fetchone()
+        return count
 
     """
     Misc
@@ -470,7 +389,7 @@ Database version {version} is newer than the installed hydrusvideodeduplicator v
             self.execute("CREATE TABLE IF NOT EXISTS version (version TEXT)")
             self.execute("INSERT INTO version (version) VALUES (:version)", {"version": "0.6.0"})
 
-            # Create the vptree tables
+            # Create the new tables
             self.execute(
                 "CREATE TABLE IF NOT EXISTS files ( hash_id INTEGER PRIMARY KEY, file_hash BLOB_BYTES UNIQUE )"
             )
@@ -480,14 +399,6 @@ Database version {version} is newer than the installed hydrusvideodeduplicator v
             self.execute(
                 "CREATE TABLE IF NOT EXISTS shape_perceptual_hash_map ( phash_id INTEGER, hash_id INTEGER, PRIMARY KEY ( phash_id, hash_id ) )"  # noqa: E501
             )
-            self.execute(
-                "CREATE TABLE IF NOT EXISTS shape_vptree ( phash_id INTEGER PRIMARY KEY, parent_id INTEGER, radius INTEGER, inner_id INTEGER, inner_population INTEGER, outer_id INTEGER, outer_population INTEGER )"  # noqa: E501
-            )
-            # fmt: off
-            self.execute(
-                "CREATE TABLE IF NOT EXISTS shape_maintenance_branch_regen ( phash_id INTEGER PRIMARY KEY )"
-            )  # noqa: E501
-            # fmt: on
             self.execute(
                 "CREATE TABLE IF NOT EXISTS shape_search_cache ( hash_id INTEGER PRIMARY KEY, searched_distance INTEGER )"  # noqa: E501
             )
@@ -593,8 +504,6 @@ Database version {version} is newer than the installed hydrusvideodeduplicator v
                     {"file_hash": file_hash, "phash": convert_old_vpdq_to_new(phash)},
                 )
 
-            # Note: Any removed phashes are still nodes in the search tree. The upgrade to 0.13.0 replaces the tree.
-
             self.execute("UPDATE version SET version = :version", {"version": "0.10.0"})
             # Note: We need to keep re-running get_version so that we can progressively upgrade.
             version = self.get_version()
@@ -602,8 +511,8 @@ Database version {version} is newer than the installed hydrusvideodeduplicator v
         if SemanticVersion(version) < SemanticVersion("0.13.0"):
             print_upgrade(version, "0.13.0")
 
-            # The upgrade to 0.10.0 used to delete phashes that became identical to another one, but the files and
-            # search tree nodes that used them were left behind. See github issue #77.
+            # The upgrade to 0.10.0 used to delete phashes that became identical to another one, but the files
+            # that used them were left behind. See github issue #77.
             # There's no way to know what the deleted phashes were, so forget the files so that they're hashed again.
             missing_phash = "phash_id NOT IN ( SELECT phash_id FROM shape_perceptual_hashes )"
             hash_ids = self.execute(f"SELECT hash_id FROM shape_perceptual_hash_map WHERE {missing_phash}").fetchall()
@@ -616,59 +525,50 @@ Database version {version} is newer than the installed hydrusvideodeduplicator v
                     "and will be automatically hashed again."
                 )
 
-            # The search tree has to be replaced because:
-            # - It could be damaged by inserting identical phashes or by interrupting inserts or maintenance. Files in
-            #   the disconnected parts of the tree were never found by searches. See github issue #80.
-            # - The distance between two phashes used to depend on their order so the radii are outdated.
-            #
-            # Link every phash into a single chain instead of inserting them into a new tree to make this less painful
-            # time-wise.
-            # This should't be slower to search because most videos are not similar at all, so they all have the same
-            # distance and the tree is practically a chain anyway.
-            # The radius is the max distance so everything is inside it and searches never skip a node.
-            MAX_DISTANCE = 101
-            chain = [
-                phash_id
-                for (phash_id,) in self.execute(
-                    "SELECT DISTINCT phash_id FROM shape_perceptual_hash_map ORDER BY phash_id"
-                )
-            ]
-            self.execute("DELETE FROM shape_vptree")
-            self.execute("DELETE FROM shape_maintenance_branch_regen")
-            parent_id = None
-            num_nodes_below = len(chain)
-            for phash_id in chain:
-                num_nodes_below -= 1
-
-                # Add the node to the end of the chain.
-                self.execute(
-                    "INSERT INTO shape_vptree ( phash_id, parent_id, radius, inner_id, inner_population, outer_id, outer_population ) VALUES ( :phash_id, :parent_id, :radius, NULL, :inner_population, NULL, 0 )",  # noqa: E501
-                    {
-                        "phash_id": phash_id,
-                        "parent_id": parent_id,
-                        "radius": MAX_DISTANCE,
-                        "inner_population": num_nodes_below,
-                    },
-                )
-
-                # Link the previous node to it.
-                if parent_id is not None:
-                    self.execute(
-                        "UPDATE shape_vptree SET inner_id = :phash_id WHERE phash_id = :parent_id",
-                        {"phash_id": phash_id, "parent_id": parent_id},
-                    )
-
-                parent_id = phash_id
-
-            # Previous searches could have missed duplicates for the same reasons so search for every file again.
-            self.execute("UPDATE shape_search_cache SET searched_distance = NULL")
-            if chain:
+            # Previous searches could have missed duplicates so search for every file again. See github issue #80.
+            num_files = self.execute("UPDATE shape_search_cache SET searched_distance = NULL").rowcount
+            if num_files > 0:
                 print(
                     "[yellow]Previous versions could miss some duplicates. "
                     "All files will automatically be searched again, which may take a while."
                 )
 
             self.execute("UPDATE version SET version = :version", {"version": "0.13.0"})
+            # Note: We need to keep re-running get_version so that we can progressively upgrade.
+            version = self.get_version()
+
+        if SemanticVersion(version) < SemanticVersion("0.15.0"):
+            print_upgrade(version, "0.15.0")
+
+            # The upgrade to 0.7.0 made this table redundant but I forgot to delete it in earlier versions.
+            self.execute("DROP TABLE IF EXISTS videos")
+
+            # Searches compare every phash now instead of using a tree.
+            self.execute("DROP TABLE IF EXISTS shape_vptree")
+            self.execute("DROP TABLE IF EXISTS shape_maintenance_branch_regen")
+
+            # Files used to wait in this queue until they were inserted into the search tree. Now they're added to the
+            # other tables as soon as they're hashed, so add whatever is still in the queue and then delete the queue.
+            self.execute("CREATE INDEX IF NOT EXISTS hash_map_hash_id ON shape_perceptual_hash_map ( hash_id )")
+            self.execute(
+                "INSERT OR IGNORE INTO files ( file_hash ) SELECT file_hash FROM phashed_file_queue ORDER BY rowid"
+            )
+            self.execute(
+                "INSERT OR IGNORE INTO shape_perceptual_hashes ( phash ) SELECT phash FROM phashed_file_queue ORDER BY rowid"  # noqa: E501
+            )
+            # If a file already has a phash then replace it.
+            self.execute(
+                "DELETE FROM shape_perceptual_hash_map WHERE hash_id IN ( SELECT hash_id FROM files JOIN phashed_file_queue USING ( file_hash ) )"  # noqa: E501
+            )
+            self.execute(
+                "INSERT INTO shape_perceptual_hash_map ( phash_id, hash_id ) SELECT phash_id, hash_id FROM phashed_file_queue JOIN files USING ( file_hash ) JOIN shape_perceptual_hashes USING ( phash )"  # noqa: E501
+            )
+            self.execute(
+                "REPLACE INTO shape_search_cache ( hash_id, searched_distance ) SELECT hash_id, NULL FROM files JOIN phashed_file_queue USING ( file_hash )"  # noqa: E501
+            )
+            self.execute("DROP TABLE phashed_file_queue")
+
+            self.execute("UPDATE version SET version = :version", {"version": "0.15.0"})
             # Note: We need to keep re-running get_version so that we can progressively upgrade.
             version = self.get_version()
 

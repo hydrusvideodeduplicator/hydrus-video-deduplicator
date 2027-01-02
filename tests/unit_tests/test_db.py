@@ -6,7 +6,6 @@ from typing import TYPE_CHECKING
 
 from hydrusvideodeduplicator import __about__
 from hydrusvideodeduplicator.db import DedupeDB
-from hydrusvideodeduplicator.db.vptree import calculate_distance
 
 if TYPE_CHECKING:
     pass
@@ -65,12 +64,9 @@ class TestDedupeDB(unittest.TestCase):
                     [
                         ("version",),
                         ("files",),
-                        ("phashed_file_queue",),
-                        ("shape_maintenance_branch_regen",),
                         ("shape_perceptual_hash_map",),
                         ("shape_perceptual_hashes",),
                         ("shape_search_cache",),
-                        ("shape_vptree",),
                     ]
                 ),
             )
@@ -86,20 +82,9 @@ class TestDedupeDB(unittest.TestCase):
 
             expected_tables = {
                 "files": ["hash_id", "file_hash"],
-                "phashed_file_queue": ["file_hash", "phash"],
-                "shape_maintenance_branch_regen": ["phash_id"],
                 "shape_perceptual_hash_map": ["phash_id", "hash_id"],
                 "shape_perceptual_hashes": ["phash_id", "phash"],
                 "shape_search_cache": ["hash_id", "searched_distance"],
-                "shape_vptree": [
-                    "phash_id",
-                    "parent_id",
-                    "radius",
-                    "inner_id",
-                    "inner_population",
-                    "outer_id",
-                    "outer_population",
-                ],
             }
             for table, cols in expected_tables.items():
                 check_table_columns(table, cols)
@@ -133,15 +118,53 @@ class TestDedupeDB(unittest.TestCase):
 
             db.conn.close()
 
-    def test_distance_does_not_depend_on_order(self):
-        clip = b"\xab" * 32
-        video = clip + b"".join(bytes([i]) * 32 for i in range(9))
-        self.assertEqual(calculate_distance(clip, video), calculate_distance(video, clip))
-        self.assertEqual(calculate_distance(clip, video), 1)
-        self.assertEqual(calculate_distance(clip, b"\xcd" * 32), 101)
-        # Videos can have no frames that are good enough quality. They aren't similar to anything.
-        self.assertEqual(calculate_distance(b"", clip), 101)
-        self.assertEqual(calculate_distance(clip, b""), 101)
+    def test_upgrade_deletes_old_tables(self):
+        with TemporaryDirectory() as tmpdir:
+            DedupeDB.set_db_dir(Path(tmpdir))
+            DedupeDB.create_db()
+            db = DedupeDB.DedupeDb(Path(tmpdir), DedupeDB.get_db_name())
+            db.init_connection()
+            old_tables = ["videos", "shape_vptree", "shape_maintenance_branch_regen"]
+            for table in old_tables:
+                db.execute(f"CREATE TABLE {table} ( id INTEGER )")
+            db.execute("CREATE TABLE phashed_file_queue ( file_hash BLOB_BYTES UNIQUE, phash BLOB_BYTES )")
+            old_tables.append("phashed_file_queue")
+            db.set_version("0.14.0")
+
+            self.assertTrue(db.upgrade_db())
+
+            self.assertEqual([table for table in old_tables if db.does_table_exist(table)], [])
+            self.assertEqual(db.get_version(), __about__.__version__)
+            db.close()
+
+    def test_upgrade_moves_queued_files(self):
+        with TemporaryDirectory() as tmpdir:
+            DedupeDB.set_db_dir(Path(tmpdir))
+            DedupeDB.create_db()
+            db = DedupeDB.DedupeDb(Path(tmpdir), DedupeDB.get_db_name())
+            db.init_connection()
+            old_phash, new_phash = b"\x01" * 32, b"\x02" * 32
+            db.add_phashed_file("searched", old_phash)
+            db.add_phashed_file("rehashed", old_phash)
+            db.execute("UPDATE shape_search_cache SET searched_distance = 51")
+            db.execute("CREATE TABLE phashed_file_queue ( file_hash BLOB_BYTES UNIQUE, phash BLOB_BYTES )")
+            queue = [("rehashed", new_phash), ("new", new_phash), ("identical", old_phash), ("empty", b"")]
+            for row in queue:
+                db.execute("INSERT INTO phashed_file_queue ( file_hash, phash ) VALUES ( ?, ? )", row)
+            db.set_version("0.14.0")
+
+            self.assertTrue(db.upgrade_db())
+
+            # Only the files from the queue should be searched for again.
+            rows = db.execute(
+                "SELECT file_hash, phash, searched_distance FROM files "
+                "JOIN shape_perceptual_hash_map USING ( hash_id ) "
+                "JOIN shape_perceptual_hashes USING ( phash_id ) "
+                "JOIN shape_search_cache USING ( hash_id )"
+            ).fetchall()
+            self.assertCountEqual(rows, [("searched", old_phash, 51)] + [(*row, None) for row in queue])
+            self.assertEqual(db.get_num_phashed_files(), 5)
+            db.close()
 
     def test_semantic_version(self):
         pairs = [("0.1.0", "0.2.0"), ("1.0.1", "1.1.0"), ("1.0.10", "1.1.0")]

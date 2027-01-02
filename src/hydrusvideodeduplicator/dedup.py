@@ -20,7 +20,8 @@ import gc
 import hydrusvideodeduplicator.hydrus_api as hydrus_api
 
 from .client import HVDClient
-from .db import DedupeDB, vptree
+from .db import DedupeDB
+from .db.search import VideoSearcher, fix_vpdq_similarity
 from .hashing import compute_phash
 from .page_logger import HydrusPageLogger
 from hvdaccelerators import vpdq
@@ -135,12 +136,6 @@ class HashingProgress:
 
 
 @dataclass
-class BuildingSearchTreeProgress:
-    complete: int
-    total: int
-
-
-@dataclass
 class SearchingForDuplicatesProgress:
     complete: int
     total: int
@@ -153,7 +148,7 @@ class DoneProgress:
 
 @dataclass
 class DedupeProgress:
-    progress: NoneProgress | HashingProgress | BuildingSearchTreeProgress | SearchingForDuplicatesProgress
+    progress: NoneProgress | HashingProgress | SearchingForDuplicatesProgress
 
 
 if TYPE_CHECKING:
@@ -211,10 +206,9 @@ class HydrusVideoDeduplicator:
         Run all deduplicate functions.
 
         Dedupe Algorithm:
-        1. Perceptually hash the videos.
-        2. Insert the perceptual hashes into the vptree
-        3. Search for similar videos in the vptree.
-        4. Mark the similar videos as potential duplicates in Hydrus.
+        1. Perceptually hash the videos and save the hashes in the database.
+        2. Search for similar videos by comparing each new video to every video in the database.
+        3. Mark the similar videos as potential duplicates in Hydrus.
 
         Returns the number of similar pairs found during searching.
         """
@@ -262,26 +256,6 @@ class HydrusVideoDeduplicator:
                                 "running the program with '--failed-page-name=failed'\n"
                             )
                     print(f"[green]Added {stats.success_hash_count} new perceptual hashes to the database.")
-
-        # Insert the perceptual hashed files into the vptree.
-        print("\nTip: You can skip building the search tree at any time by pressing CTRL+C.\n")
-        self.db.begin_transaction()
-        with self.db.conn:
-            try:
-                self.process_phashed_file_queue()
-            except KeyboardInterrupt:
-                print("[yellow]Building the search tree was interrupted! Progress was saved.")
-            else:
-                print("[green]Finished fully building the search tree.")
-
-        self.db.begin_transaction()
-        with self.db.conn:
-            try:
-                self.run_maintenance()
-            except KeyboardInterrupt:
-                print("[yellow]Maintenance was interrupted!")
-            else:
-                print("[green]Finished maintenance.")
 
         # Number of potential duplicates before adding more.
         # This is just to print info for the user.
@@ -357,13 +331,10 @@ class HydrusVideoDeduplicator:
                             if self.page_logger:
                                 self.page_logger.add_failed_video(result.file_hash)
                     else:
-                        self.db.add_to_phashed_files_queue(result.file_hash, result.perceptual_hash)
+                        self.db.add_phashed_file(result.file_hash, result.perceptual_hash)
                         stats.success_hash_count += 1
                         successful_phashed_count += 1
-                        # Commit periodically to save progress in case something fails.
-                        COMMIT_BATCH_SIZE = 4
-                        if successful_phashed_count % COMMIT_BATCH_SIZE == 0:
-                            self.db.commit()
+                        self.db.commit()
 
                     # Collect garbage now to avoid huge memory usage from the video files and frames.
                     gc.collect()
@@ -386,58 +357,6 @@ class HydrusVideoDeduplicator:
 
         self.client.client.set_file_relationships([new_relationship])
 
-    def process_phashed_file_queue(self):
-        """
-        Process the files in the phashed files queue.
-        This inserts the queue entries into their respective tables and then inserts the file into the vptree.
-        """
-        self.db.execute("CREATE INDEX IF NOT EXISTS hash_map_hash_id ON shape_perceptual_hash_map ( hash_id )")
-        results = self.db.execute("SELECT file_hash, phash FROM phashed_file_queue").fetchall()
-        with tqdm(
-            total=len(results),
-            desc="Building search tree",
-            dynamic_ncols=True,
-            unit="file",
-            colour="BLUE",
-        ) as pbar:
-            processed_count = 0
-            for file_hash, perceptual_hash in results:
-                if self.update_progress_callback:
-                    self.update_progress_callback(BuildingSearchTreeProgress(complete=pbar.n, total=pbar.total))
-                if self.should_skip_step_fn and self.should_skip_step_fn():
-                    return
-
-                with self.db.atomic():
-                    self.db.add_file(file_hash)
-                    self.db.add_perceptual_hash(perceptual_hash)
-                    self.db.associate_file_with_perceptual_hash(file_hash, perceptual_hash)
-                    self.db.execute(
-                        "DELETE FROM phashed_file_queue WHERE file_hash = :file_hash AND phash = :phash",
-                        {"file_hash": file_hash, "phash": perceptual_hash},
-                    )
-
-                processed_count += 1
-                # Commit periodically to save progress in case something fails.
-                COMMIT_BATCH_SIZE = 8192
-                if processed_count % COMMIT_BATCH_SIZE == 0:
-                    self.db.commit()
-                pbar.update(1)
-                if self.update_progress_callback:
-                    self.update_progress_callback(BuildingSearchTreeProgress(complete=pbar.n, total=pbar.total))
-            if self.update_progress_callback:
-                self.update_progress_callback(BuildingSearchTreeProgress(complete=len(results), total=len(results)))
-
-    def run_maintenance(self):
-        """Run maintenance, if needed."""
-        # TODO: Currently broken. If it's cancelled while running it will report all the branches as broken.
-        return
-        tree = vptree.VpTreeManager(self.db)
-
-        if tree.maintenance_due():
-            # TODO: Do further testing on this.
-            print("[blue]Running search tree maintenance...")
-            tree.maintain_tree()
-
     def find_potential_duplicates(
         self,
     ) -> int:
@@ -446,13 +365,16 @@ class HydrusVideoDeduplicator:
 
         Returns the number of similar file pairs found.
         """
-        tree = vptree.VpTreeManager(self.db)
-        search_threshold = vptree.fix_vpdq_similarity(self.similarity_threshold)
+        search_threshold = fix_vpdq_similarity(self.similarity_threshold)
 
         files = self.db.execute(
             "SELECT hash_id FROM shape_search_cache WHERE searched_distance is NULL or searched_distance < :threshold",
             {"threshold": search_threshold},
         ).fetchall()
+        if not files:
+            return 0
+
+        searcher = VideoSearcher(self.db)
 
         # A pair is found twice if both of its files are searched, but only once if one of them was searched in a
         # previous run, so keep track of the pairs instead of counting matches.
@@ -469,18 +391,13 @@ class HydrusVideoDeduplicator:
                     break
 
                 hash_id = hash_id[0]
-                result = tree.search_file(hash_id, max_hamming_distance=search_threshold)
                 file_hash_a = self.db.get_file_hash(hash_id)
-                for similar_hash_id, distance in result:
+                for similar_hash_id in searcher.search_file(hash_id, self.similarity_threshold):
                     file_hash_b = self.db.get_file_hash(similar_hash_id)
-                    if hash_id != similar_hash_id:
-                        self.hydlog.info(f'Similar files found: "{file_hash_a}" and "{file_hash_b}"')
-                        self.mark_videos_as_duplicates(file_hash_a, file_hash_b)
-                        similar_pairs.add((min(hash_id, similar_hash_id), max(hash_id, similar_hash_id)))
+                    self.hydlog.info(f'Similar files found: "{file_hash_a}" and "{file_hash_b}"')
+                    self.mark_videos_as_duplicates(file_hash_a, file_hash_b)
+                    similar_pairs.add((min(hash_id, similar_hash_id), max(hash_id, similar_hash_id)))
 
-                # TODO:
-                # Do we need to add the below line here? See _PerceptualHashesSearchForPotentialDuplicates in Hydrus.
-                # group_of_hash_ids = self._STL( self._Execute( 'SELECT hash_id FROM shape_search_cache WHERE searched_distance IS NULL or searched_distance < ?;', ( search_distance, ) ).fetchmany( 10 ) )   # noqa: E501
                 # Update the search cache
                 self.db.execute(
                     "UPDATE shape_search_cache SET searched_distance = ? WHERE hash_id = ?;",

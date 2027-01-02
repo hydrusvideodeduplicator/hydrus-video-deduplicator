@@ -45,11 +45,11 @@ See [Where are the video hashes stored?](#where-are-the-video-hashes-stored) loc
 
     - Initial hashing generally takes longer than searching for duplicates. It will also probably get slower as it progresses, because they are hashed in order of increasing file size.
 
-1. Then, the perceptual hashes are put into a data structure to make it fast to search for duplicates.
+1. Then, each new video is compared to every other video in the database.
 
-    - Note: Initial search tree building may take a while, but it should be very fast on subsequent runs when new files are added.
+    - Note: The first search may take a while if you have a lot of videos, but it should be very fast on subsequent runs because only new videos are searched for.
 
-1. Finally, it will search the database for potential duplicates and mark them as potential duplicates in Hydrus.
+1. Finally, similar videos are marked as potential duplicates in Hydrus.
 
 You can run the program again when you add more files to find more duplicates.
 

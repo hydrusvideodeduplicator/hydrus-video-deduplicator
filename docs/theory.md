@@ -4,7 +4,7 @@
 
 1. First, video files are perceptually hashed. These perceptual hashes are cached in a local database.
 
-1. Then, a similarity search cache is built using the perceptual hashes to make it possible to compare video similarities very quickly.
+1. Then, each new video is compared to every other video in the database. A search cache keeps track of which videos have already been searched for, so they aren't searched for again.
 
-1. Finally, the search cache is queried for a given relative similarity threshold, and video pairs that exceed that that threshold
+1. Finally, video pairs that exceed a given similarity threshold
 will be marked as potential duplicates in Hydrus via the Hydrus Client API.

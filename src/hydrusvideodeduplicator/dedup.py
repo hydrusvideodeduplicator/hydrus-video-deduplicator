@@ -418,7 +418,7 @@ class HydrusVideoDeduplicator:
 
                 processed_count += 1
                 # Commit periodically to save progress in case something fails.
-                COMMIT_BATCH_SIZE = 64
+                COMMIT_BATCH_SIZE = 8192
                 if processed_count % COMMIT_BATCH_SIZE == 0:
                     self.db.commit()
                 pbar.update(1)
